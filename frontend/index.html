@@ -17,6 +17,7 @@
       <div class="spacer"></div>
       <button class="chip round" id="btn-time" title="Day / Night">☀️</button>
       <button class="chip round" id="btn-sound" title="Sound">🔊</button>
+      <button class="chip round" id="btn-settings" title="Settings">⚙️</button>
       <button class="chip round" id="btn-parent" title="For grown-ups">🔒</button>
     </div>
     <div class="home-center">
@@ -70,6 +71,9 @@
         <button class="tcard day on" data-time="day"><span>☀️</span><b>Day Time</b><small>Bright &amp; sunny</small></button>
         <button class="tcard night" data-time="night"><span>🌙</span><b>Night Time</b><small>Sneak out of your home!</small></button>
       </div>
+      <div class="optrow"><b>🤖 Computer kids</b>
+        <div class="seg" id="seg-diff"><button data-diff="easy">😊 Easy</button><button data-diff="normal">🙂 Normal</button><button data-diff="hard">😎 Hard</button></div>
+        <div class="seg" id="seg-role"><button data-role="hider">🙈 I hide</button><button data-role="finder">🔎 I find</button><button data-role="mixed">🔀 Mixed</button></div></div>
       <button class="btn xl go" id="btn-start">🏃 LET'S PLAY!</button>
     </div>
   </section>
@@ -103,6 +107,7 @@
         <button class="tcard day on" data-time="day"><span>☀️</span><b>Day</b></button>
         <button class="tcard night" data-time="night"><span>🌙</span><b>Night</b></button>
       </div>
+      <div class="host-opts" id="lobby-opts"></div>
       <button class="btn xl go" id="lobby-main">👍 I'M READY</button>
       <p class="note" id="lobby-note"></p>
       <button class="btn sm" id="lobby-players-btn">🚩 Block / Report a player</button>
@@ -114,6 +119,11 @@
   <section id="screen-players" class="screen modal">
     <div class="card"><h2>👥 Players</h2><p class="note">Block hides someone's emotes. Report tells a grown-up to review. You can do both at any time.</p><div id="players-body" class="lobby-list"></div><button class="x" data-close="players">✖</button></div>
   </section>
+
+  <!-- ===================== SETTINGS / PAUSE / CONFIRM ===================== -->
+  <section id="screen-settings" class="screen modal"><div class="card wide"><h2>⚙️ Settings</h2><div id="settings-body" class="set-body"></div><button class="btn sm go" id="settings-done">Done ✔</button></div></section>
+  <section id="screen-pause" class="screen modal"><div class="card"><h2>⏸️ Menu</h2><div id="pause-body" class="pause-body"></div></div></section>
+  <section id="screen-confirm" class="screen modal"><div class="card"><h2 id="confirm-title"></h2><p id="confirm-text"></p><div class="row"><button class="btn sm go" id="confirm-yes">Yes</button><button class="btn sm" id="confirm-no">Stay</button></div></div></section>
 
   <!-- ===================== INTRO CUTSCENE UI ===================== -->
   <div id="cut" class="hidden"><div class="cut-bars top"></div><div class="cut-bars bottom"></div><div id="cut-caption"></div><button class="btn sm" id="cut-skip">Skip ⏭</button></div>
@@ -140,6 +150,7 @@
         <canvas id="minimap" width="360" height="360"></canvas>
         <div class="floors"><button data-floor="g" class="on">G</button><button data-floor="t">🏢</button></div>
       </div>
+      <button class="chip round small" id="hud-menu" title="Menu">☰</button>
       <button class="chip round small" id="hud-sound">🔊</button>
       <button class="chip round small online-only" id="hud-emote" title="Say something with an emote">😀</button>
       <button class="chip round small online-only" id="hud-players" title="Players: block or report">👥</button>
@@ -163,11 +174,11 @@
       <button class="act ability boost-only hidden" id="act-boost" data-act="boost"><span>⚡</span><small>BOOST</small></button>
       <button class="act ability finder-only" id="act-hint" data-act="hint"><span>👂</span><small>HINT <i id="hint-n">3</i></small><u id="hint-cd"></u></button>
       <button class="act big finder-only" id="act-tag" data-act="tag"><span>🖐️</span><small>TAG!</small></button>
-      <button class="act" id="act-run" data-act="runtoggle"><span>💨</span><small>RUN</small></button>
+      <button class="act" id="act-run" data-act="runtoggle"><span>💨</span><small>HOLD RUN</small></button>
       <button class="act" id="act-sneak" data-act="crouch"><span>🤫</span><small>SNEAK</small></button>
       <button class="act big" id="act-jump" data-act="jump"><span>⤴️</span><small>JUMP</small></button>
     </div>
-    <div id="joystick" class="joystick"><div class="base"><div class="knob"></div></div></div>
+    <div id="joy-zone" class="joy-zone"><div id="joystick" class="joystick"><div class="base"><div class="knob"></div></div></div></div>
     <div class="keys-help" id="keys-help"><b>WASD</b> move · <b>drag</b> look · <b>E</b> hide · <b>Space</b> jump · <b>Shift</b> run · <b>C</b> sneak · <b>F</b> tag · <b>H</b> hint</div>
     <div id="fade" class="fade"></div>
   </div>

@@ -1,6 +1,6 @@
 // 100% procedural audio (WebAudio). No recordings, no microphone. Positional sounds use HRTF panning.
 class AudioEngine {
-  constructor() { this.ctx = null; this.enabled = true; this.voice = true; this.musicOn = true; this.musicMode = 'off'; this.master = null; this.noiseBuf = null; this.musicTimer = null; this.step = 0; }
+  constructor() { this.vol = { music: 1, sfx: 1, voice: 1 }; this.ctx = null; this.enabled = true; this.voice = true; this.musicOn = true; this.musicMode = 'off'; this.master = null; this.noiseBuf = null; this.musicTimer = null; this.step = 0; }
 
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -8,10 +8,11 @@ class AudioEngine {
     this.ctx = new AC();
     this.master = this.ctx.createGain(); this.master.gain.value = 0.8; this.master.connect(this.ctx.destination);
     this.sfxBus = this.ctx.createGain(); this.sfxBus.connect(this.master);
-    this.musicBus = this.ctx.createGain(); this.musicBus.gain.value = 0.22; this.musicBus.connect(this.master);
+    this.musicBus = this.ctx.createGain(); this.musicBus.gain.value = 0.22 * this.vol.music; this.sfxBus.gain.value = this.vol.sfx; this.musicBus.connect(this.master);
     const len = this.ctx.sampleRate * 1.5; this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0); for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
   }
+  setVol(kind, v) { this.vol[kind] = v; if (kind === 'music' && this.musicBus) this.musicBus.gain.value = 0.22 * v; if (kind === 'sfx' && this.sfxBus) this.sfxBus.gain.value = v; }
   setEnabled(v) { this.enabled = v; if (this.master) this.master.gain.value = v ? 0.8 : 0; if (!v) window.speechSynthesis?.cancel(); }
 
   listener(pos, yaw) {
@@ -89,7 +90,7 @@ class AudioEngine {
   speak(text, npc, dist = 0) {
     if (!this.enabled || !this.voice || !window.speechSynthesis || dist > 28) return;
     try {
-      const u = new SpeechSynthesisUtterance(text.replace(/[*]/g, '')); u.pitch = npc?.pitch ?? 1; u.rate = npc?.rate ?? 1; u.volume = Math.max(0.15, 1 - dist / 30);
+      const u = new SpeechSynthesisUtterance(text.replace(/[*]/g, '')); u.pitch = npc?.pitch ?? 1; u.rate = npc?.rate ?? 1; u.volume = Math.min(1, Math.max(0.15, 1 - dist / 30) * this.vol.voice);
       const v = window.speechSynthesis.getVoices(); const pick = v.find((x) => /en-IN/i.test(x.lang)) || v.find((x) => /^en/i.test(x.lang)); if (pick) u.voice = pick;
       window.speechSynthesis.cancel(); window.speechSynthesis.speak(u);
     } catch (e) { /* speech is optional */ }

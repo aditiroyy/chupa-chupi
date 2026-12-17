@@ -38,6 +38,7 @@ io.on('connection', (sock) => {
   });
   on('room:leave', (a, ack) => { if (room) { const r = room, p = me; sock.leave(r.code); room = me = null; r.removePlayer(p); } ack({}); });
   on('lobby:ready', (a) => room?.setReady(me, a.on));
+  on('lobby:settings', (a) => room?.setSettings(me, a));
   on('lobby:time', (a) => room?.setTime(me, a.time));
   on('lobby:start', (a, ack) => ack(room ? room.start(me) : { error: 'No room' }));
   on('again', () => room?.backToLobby(me));

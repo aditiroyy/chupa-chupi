@@ -4,6 +4,7 @@ import { buildMap, zoneAt, STEP, PLAYER_R, ROOF_Y, HALF } from '../../../shared/
 import { BOT_NAMES, COMMENTARY } from '../../../shared/dialogue.js';
 import { World } from './world.js';
 import { Physics, rectDist } from './physics.js';
+import { PERSONAS, PERSONA_KEYS, DIFFICULTY } from './bots.js';
 import { hidePos as hidePosShared } from '../../../shared/hiding.js';
 import { kidFromProfile, animate, makeLabel, makeRing, SKINS, HAIRS, OUTFITS } from './characters.js';
 import { audio } from './audio.js';
@@ -32,7 +33,7 @@ export class Game {
     this.world = new World(this.map); this.scene = this.world.scene;
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
     this.entities = []; this.me = null; this.mode = 'menu'; this.phase = 'idle';
-    this.cam = { yaw: Math.PI, pitch: 0.38, dist: 7.5 }; this.camLook = new THREE.Vector3();
+    this.cam = { yaw: Math.PI, pitch: 0.38, dist: 7.5 }; this.lookPend = { x: 0, y: 0 }; this.camCfg = { sens: 1, inv: false }; this.baseFov = 60; this.fovK = 0; this.paused = false; this.gfx = 'high'; this.camLook = new THREE.Vector3();
     this.particles = []; this.noiseEvents = []; this.clock = new THREE.Clock(); this.time = 0;
     this.input = null; this.settings = { time: 'day' };
     this.attract = { a: 0 }; this.previewActor = null; this.cutscene = null;
@@ -47,7 +48,7 @@ export class Game {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h, false); this.camera.aspect = w / h;
-    this.camera.fov = w / h < 0.8 ? 72 : 60; this.camera.updateProjectionMatrix();
+    this.baseFov = w / h < 0.8 ? 72 : 60; this.camera.fov = this.baseFov + this.fovK; this.camera.updateProjectionMatrix();
   }
   setTime(mode) { this.settings.time = mode; this.world.setMode(mode); document.body.dataset.time = mode; }
 
@@ -101,17 +102,28 @@ export class Game {
   }
   poke() { this.previewJump = 0.6; }
 
-  startMatch({ profile, name, time, bots = 5, forceRole = null }) {
+  startMatch({ profile, name, time, bots = 5, forceRole = null, difficulty = 'normal', role = 'mixed' }) {
+    this.difficulty = DIFFICULTY[difficulty] ? difficulty : 'normal'; if (role === 'hider' || role === 'finder') forceRole = role;
     this.net = null; delete document.body.dataset.online;
     this.clearPreview(); this.clearEntities(); this.setTime(time); this.mode = 'match'; this.noiseEvents = []; this.tipSpot = null;
     this.matchStats = { startedAt: performance.now(), caughtOrder: [], winner: null, maxTeam: 1 };
     const used = new Set(); const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
     this.me = this.makeEntity('me', name, profile, true); this.entities.push(this.me);
     const wantBoyGirl = ['boy', 'girl'];
-    for (let i = 0; i < bots; i++) { let nm = names[i], idx = BOT_NAMES.indexOf(nm); const gender = wantBoyGirl[idx % 2]; const b = this.makeEntity('bot' + i, nm, this.randomProfile(gender), false); this.entities.push(b); b.bot = { state: 'idle', path: [], pi: 0, t: 0, spot: null, stuck: 0, lastPos: new THREE.Vector3(), seen: 0 }; }
+    const personas = [...PERSONA_KEYS].sort(() => Math.random() - 0.5);      // every match: a different mix of personalities
+    for (let i = 0; i < bots; i++) {
+      let nm = names[i], idx = BOT_NAMES.indexOf(nm); const gender = wantBoyGirl[idx % 2]; const pk = personas[i % personas.length];
+      const b = this.makeEntity('bot' + i, `${nm} ${PERSONAS[pk].emoji}`, this.randomProfile(gender), false); this.entities.push(b);
+      b.bot = { state: 'idle', path: [], pi: 0, t: 0, spot: null, stuck: 0, lastPos: new THREE.Vector3(), seen: 0, persona: pk, alert: 0 };
+      b.distLeft = Math.min(2, Math.max(PERSONAS[pk].distract, this.difficulty === 'hard' ? 1 : 0)) * (this.difficulty === 'easy' ? 0 : 1);
+    }
     // roles: first match you are a Hider (guaranteed), later matches are random
     const first = this.firstMatch !== false; this.firstMatch = false;
-    let finderIdx = forceRole === 'finder' ? 0 : forceRole === 'hider' ? 1 + ((Math.random() * bots) | 0) : (first ? 1 + ((Math.random() * bots) | 0) : (Math.random() * this.entities.length) | 0);
+    // Mixed mode: fair rotation. Whoever has been the Finder least (human or bot slot) goes next.
+    const cnt = this.finderCounts && this.finderCounts.length === this.entities.length ? this.finderCounts : (this.finderCounts = this.entities.map(() => 0));
+    const least = Math.min(...cnt), pool = cnt.map((c, i) => (c === least ? i : -1)).filter((i) => i >= 0);
+    let finderIdx = forceRole === 'finder' ? 0 : forceRole === 'hider' ? 1 + ((Math.random() * bots) | 0) : (first ? 1 + ((Math.random() * bots) | 0) : pool[(Math.random() * pool.length) | 0]);
+    cnt[finderIdx]++;
     this.entities.forEach((e, i) => { e.role = i === finderIdx ? 'finder' : 'hider'; e.team = e.role; });
     this.originalFinder = this.entities[finderIdx];
     // spawn in a happy circle at the courtyard
@@ -209,11 +221,19 @@ export class Game {
     if (this.mode === 'menu') this.updateAttract(dt);
     else if (this.mode === 'avatar') this.updateAvatar(dt);
     else if (this.mode === 'cutscene') this.cutscene?.update(dt);
-    else if (this.mode === 'match') this.updateMatch(dt);
+    else if (this.mode === 'match') { if (!this.paused) this.updateMatch(dt); else this.updateCamera(0); }
     this.updateParticles(dt);
     this.adaptQuality(dt);
     audio.listener(this.camera.position, this.cam.yaw);
     this.renderer.render(this.scene, this.camera);
+  }
+  // Graphics preset chosen in Settings (Low / Medium / High). The automatic quality guard below can still lower it further.
+  setGraphics(level) {
+    this.gfx = level; this.qLevel = 0; const dpr = window.devicePixelRatio || 1, mobile = matchMedia('(pointer:coarse)').matches;
+    this.renderer.setPixelRatio(level === 'low' ? 1 : level === 'medium' ? Math.min(dpr, 1.25) : Math.min(dpr, mobile ? 1.5 : 1.75));
+    const sun = this.world.sun, size = level === 'high' ? 2048 : 1024; sun.castShadow = level !== 'low';
+    if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+    this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; }); this.resize();
   }
   // Automatically lowers detail on slow phones/tablets so little kids never get a laggy game.
   adaptQuality(dt) {
@@ -293,7 +313,9 @@ export class Game {
   handleInput(dt, live) {
     const me = this.me, inp = this.input; if (!inp) return;
     // camera look
-    const look = inp.consumeLook(); this.cam.yaw -= look.x * 0.0052; this.cam.pitch = Math.max(0.0, Math.min(1.1, this.cam.pitch + look.y * 0.0042));
+    const look = inp.consumeLook(), cc = this.camCfg; const P = this.lookPend; P.x += look.x * 0.0052 * cc.sens; P.y += look.y * 0.0042 * cc.sens * (cc.inv ? -1 : 1);
+    const kk = 1 - Math.exp(-Math.min(dt, 0.05) * 26), ax = P.x * kk, ay = P.y * kk; P.x -= ax; P.y -= ay;      // rotation is eased out, never lost or snapped
+    this.cam.yaw -= ax; this.cam.pitch = Math.max(0.02, Math.min(1.2, this.cam.pitch + ay));
     if (!live || me.frozen || me.stun > 0 || me.lift) { me.moveIntent = null; inp.consumeActions(); return; }
     const acts = inp.consumeActions();
     if (acts.has('crouch')) me.crouch = !me.crouch;
@@ -335,17 +357,20 @@ export class Game {
       e.lift.t += dt; this.updateLift(e);
     } else {
       const frozen = e.frozen || e.stun > 0 || !live;
-      let mi = null;
+      let mi = null; if (frozen) { e.vx = e.vz = 0; }
       if (!frozen) mi = e.human ? e.moveIntent : e.botMove;
+      if (!mi && e.human && !frozen && (e.vx || e.vz)) mi = { x: 0, z: 0, mag: 0, decel: true };
       let speed = 0;
       if (mi) {
         let sp = SPEEDS[e.mode] || SPEEDS.walk; if (e.boost > 0) sp *= 1.55; if (e.slow > 0) sp *= 0.55; if (!e.human) sp *= e.botSpeedMul || 1;
         if (e.hasTailwind) sp *= 1.12;
-        const nx = e.pos.x + mi.x * sp * (mi.mag ?? 1) * dt, nz = e.pos.z + mi.z * sp * (mi.mag ?? 1) * dt;
+        let vx = mi.x * sp * (mi.mag ?? 1), vz = mi.z * sp * (mi.mag ?? 1);
+        if (e.human) { const rate = mi.decel ? 20 : 15, k = 1 - Math.exp(-dt * rate); e.vx = (e.vx || 0) + (vx - (e.vx || 0)) * k; e.vz = (e.vz || 0) + (vz - (e.vz || 0)) * k; if (Math.hypot(e.vx, e.vz) < 0.08 && mi.decel) e.vx = e.vz = 0; vx = e.vx; vz = e.vz; }   // natural start/stop
+        const nx = e.pos.x + vx * dt, nz = e.pos.z + vz * dt;
         const ox = e.pos.x, oz = e.pos.z; e.pos.x = nx; e.pos.z = nz; this.physics.resolve(e.pos);
-        speed = Math.hypot(e.pos.x - ox, e.pos.z - oz) / dt; e.stats.dist += speed * dt;
-        const ty = Math.atan2(mi.x, mi.z); let d = ty - e.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); e.yaw += d * Math.min(1, dt * 14);
-        e.noiseR = (NOISE[e.mode] || 6) * (this.rainOn ? 0.6 : 1);
+        speed = Math.hypot(e.pos.x - ox, e.pos.z - oz) / dt; e.stats.dist += speed * dt; if (e.human && speed < Math.hypot(vx, vz) * 0.5) { e.vx *= 0.5; e.vz *= 0.5; }   // sliding along walls, not pushing into them
+        const ty = mi.decel ? e.yaw : Math.atan2(mi.x, mi.z); let d = ty - e.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); e.yaw += d * Math.min(1, dt * 14);
+        e.noiseR = speed > 0.6 ? (NOISE[e.mode] || 6) * (this.rainOn ? 0.6 : 1) : 0;
         // footsteps: others hear them spatially
         e.stepT = (e.stepT || 0) - dt * Math.min(1.6, speed / 3.6); if (e.stepT <= 0) { e.stepT = 0.5; if (e.mode === 'sneak') { if (e.human) audio.sfx('stepsoft'); } else if (e.human) audio.sfx('stepsoft'); else if (this.me && this.me.pos.distanceTo(e.pos) < 14 && (e.mode === 'run' || e.mode === 'sprint')) audio.sfx('step', { x: e.pos.x, y: 0.3, z: e.pos.z }); }
       } else e.noiseR = 0;
@@ -500,7 +525,7 @@ export class Game {
     if (h.human) { this.hud.banner('YOU ARE CAUGHT! 😆', 'You joined the Finder team! Help find the rest!', '#ff7a00', 3200); this.hud.setRoleBadge('finder'); this.hud.coach('finder'); h.hintsLeft = 2; h.hintCd = 0; }
     else if (this.me.role === 'hider') this.hud.banner('TAGGED!', `${h.name} joined the Finder team`, '#ff7a00', 1400);
     else this.hud.banner('TAGGED! 🎯', `${h.name} joins your team!`, '#16c172', 1400);
-    this.chupi.onCatch(h, f);
+    this.chupi.onCatch(h, f); this.bots.onCatch?.(h, f);
     if (this.net) return;                                   // online: the server decides when the match ends
     const left = this.hiders().length;
     if (left === 0) this.endMatch('allcaught');
@@ -595,6 +620,8 @@ export class Game {
     const d = this.camDist;
     this.camera.position.set(this.camLook.x + dirx * d, Math.max(0.6, this.camLook.y + diry * d + 0.2), this.camLook.z + dirz * d);
     this.camera.lookAt(this.camLook.x, this.camLook.y + 0.1, this.camLook.z);
+    const fk = Math.max(0, Math.min(1, (me.speed - 5) / 3)) * 5; this.fovK += (fk - this.fovK) * Math.min(1, Math.max(dt, 0.016) * 4);   // gentle zoom-out while sprinting
+    if (Math.abs(this.camera.fov - (this.baseFov + this.fovK)) > 0.05) { this.camera.fov = this.baseFov + this.fovK; this.camera.updateProjectionMatrix(); }
   }
 
   // ---------------------------------------------------------------- hud

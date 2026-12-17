@@ -21,4 +21,11 @@ for (const t of ['patrol', 'terrace', 'evening', 'carowner', 'mother', 'dog', 'c
 ok(room.rain === true && room.lifts[1].status === 'stopped', 'rain and lift-maintenance change shared room state');
 for (let i = 0; i < 1500; i++) { sim.update(1 / 15); room.phaseT = 100; } ok(true, '100 s of NPC simulation ran without errors');
 sim.motherKid = hid; sim.motherAt = Date.now(); sim.motherReply(hid, 0); ok(hid.slowUntil > Date.now(), 'telling Mummy "coming" slows the Hider briefly');
+// ---- fair Finder rotation and leaving mid-match
+{ const R = new Room('ROT', null, () => {}); const ps = ['Happy Panda', 'Zippy Tiger', 'Giggly Bunny'].map((n) => R.addPlayer(mk(n), n, {}).p); ps.forEach((q) => { q.ready = true; });
+  const seen = []; for (let i = 0; i < 3; i++) { R.start(ps[0]); seen.push(ps.find((q) => q.role === 'finder').id); R.phase = 'lobby'; ps.forEach((q) => { q.ready = true; }); }
+  ok(new Set(seen).size === 3, `3 rounds, 3 players: everybody is Finder once (${seen.join(',')})`);
+  R.start(ps[0]); R.phase = 'seek'; const f = ps.find((q) => q.role === 'finder'); log.length = 0; R.removePlayer(f);
+  const nf = [...R.players.values()].filter((q) => q.role === 'finder'); ok(nf.length === 1 && log.some(([, e]) => e === 'promoted'), 'Finder leaves mid-match: a Hider becomes the new Finder');
+  const rest = [...R.players.values()]; log.length = 0; R.removePlayer(rest[0]); ok(R.phase === 'over' && log.some(([, e, d]) => e === 'over' && d.reason === 'alone'), 'only one player left: match ends politely'); }
 console.log(fails ? `\n${fails} FAILED` : '\nALL NPC CHECKS PASSED'); process.exit(fails ? 1 : 0);

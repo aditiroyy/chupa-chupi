@@ -43,6 +43,7 @@ export function initOnline(ctx) {
     if (r.error) { $('join-err').textContent = '😕 ' + r.error; audio.sfx('warn'); return; }
     modal('join', false); lobbyShow();
   };
+  const openJoin = () => { audio.init(); if (!ls.get('cc_profile', null)) { toast('✨ First, make your character!'); show('avatar'); return; } requireParent(() => { $('join-err').textContent = ''; $('join-code').value = ''; modal('join', true); setTimeout(() => $('join-code').focus(), 50); }); };
   $('join-code').onkeydown = (e) => { if (e.key === 'Enter') $('join-go').click(); };
 
   function lobbyShow() { show('lobby'); renderLobby(); }
@@ -64,7 +65,21 @@ export function initOnline(ctx) {
     const main = $('lobby-main'), note = $('lobby-note');
     if (amHost) { main.textContent = '🏃 START GAME'; main.disabled = !(enough && allReady); note.textContent = !enough ? 'Share the room code with a friend. You need at least 2 players.' : !allReady ? 'Waiting for everyone to press READY…' : 'Everybody is ready!'; }
     else { const mine = lobby.players.find((p) => p.id === me); main.textContent = mine?.ready ? '✅ READY! (tap to undo)' : "👍 I'M READY"; main.disabled = false; note.textContent = 'The host will start the game.'; }
-    $('lobby-count').textContent = `${lobby.players.length} / 10 players`;
+    $('lobby-count').textContent = `${lobby.players.length} / ${lobby.settings?.maxPlayers || 10} players`; renderOpts();
+  }
+  // Host-only room options (everyone else sees them, greyed out). The server checks every value again.
+  const OPT = [
+    ['maxPlayers', '👥 Max players', [[2, '2'], [4, '4'], [6, '6'], [8, '8'], [10, '10']]],
+    ['seek', '⏱️ Round time', [['short', 'Short · 1:40'], ['normal', 'Normal · 3:00'], ['long', 'Long · 5:00']]],
+    ['hide', '🏃 Hiding head start', [['short', '20 s'], ['normal', '30 s'], ['long', '45 s']]],
+    ['difficulty', '🎚️ Difficulty', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']]],
+    ['events', '🌧️ Random events', [[true, 'On'], [false, 'Off']]],
+  ];
+  function renderOpts() {
+    const amHost = lobby.hostId === net?.id, s = lobby.settings || {};
+    $('lobby-opts').innerHTML = `<div class="opt-head">⚙️ Game options ${amHost ? '' : '<small>(only the host can change these)</small>'}</div>` + `<div class="opt-row"><span>🗺️ Map</span><div class="seg"><button class="on" disabled>Sunshine Society</button></div></div>`
+      + OPT.map(([k, label, vals]) => `<div class="opt-row"><span>${label}</span><div class="seg">${vals.map(([v, t]) => `<button data-opt="${k}" data-val="${v}" class="${String(s[k]) === String(v) ? 'on' : ''}" ${!amHost || (k === 'maxPlayers' && v < lobby.players.length) ? 'disabled' : ''}>${t}</button>`).join('')}</div></div>`).join('');
+    $('lobby-opts').querySelectorAll('[data-opt]').forEach((b) => (b.onclick = () => { const k = b.dataset.opt, raw = b.dataset.val, v = raw === 'true' ? true : raw === 'false' ? false : /^\d+$/.test(raw) ? +raw : raw; net.send('lobby:settings', { [k]: v }); audio.sfx('pop'); }));
   }
   $('lobby-main').onclick = async () => {
     if (!lobby || !net) return; audio.sfx('pop');
@@ -120,6 +135,8 @@ export function initOnline(ctx) {
     n.on('caught', (d) => game.onCaught(d));
     n.on('final', (d) => { if (!game.net) return; game.phaseT = d.phaseT; game.triggerFinal(); });
     n.on('over', (m) => game.onOver(m));
+    n.on('promoted', (d) => { if (!game.net) return; const e = game.netEntity(d.id); if (!e) return; if (e.hidden?.entry) game.unhide(e, false); e.hidden = null; e.role = 'finder'; e.team = 'finder'; game.refreshTeams();
+      if (e === game.me) { hud.banner('YOU ARE THE NEW FINDER! 🔎', 'The Finder left, so it is your turn to search!', '#ff7a00', 3400); hud.setRoleBadge('finder'); hud.coach('finder'); e.hintsLeft = 3; e.stun = 3; } else hud.toast(`🔎 ${e.name} is the new Finder!`, 'info'); });
     n.on('hint:res', (r) => game.chupi.netHint(game.me, r));
     n.on('hint:no', (d) => { hud.toast(d.why === 'cd' ? `CHUPI is resting… ${d.cd}s` : 'No CHUPI hints left!', d.why === 'cd' ? 'info' : 'warn'); audio.sfx('warn'); });
     n.on('distract:ok', (d) => { game.me.distLeft = d.left; audio.sfx('object', { x: d.x, y: 1, z: d.z }); hud.toast('🔔 Plink! A sound far away... sneaky!', 'good'); });
@@ -146,4 +163,5 @@ export function initOnline(ctx) {
     n.on('back', () => { if (inMatch) hud.toast('✅ Back in the game!', 'good'); });
     n.on('lost', () => { hud.toast('😕 Could not rejoin the room.', 'warn'); setTimeout(() => leaveRoom(), 1200); });
   }
+  return { inRoom: () => !!net, leave: leaveRoom, openJoin };
 }

@@ -7,6 +7,7 @@ import { playIntro } from './engine/cutscene.js';
 import { SKINS, HAIRS, OUTFITS } from './engine/characters.js';
 import { KID_NAMES } from '../../shared/dialogue.js';
 import { initOnline } from './online.js';
+import { initMenu, applyControlSettings, DEFAULTS } from './menu.js';
 
 const $ = (id) => document.getElementById(id);
 const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => localStorage.setItem(k, JSON.stringify(v)) };
@@ -21,7 +22,7 @@ const randName = () => `${KID_NAMES.adjectives[(Math.random() * 12) | 0]} ${KID_
 let profile = ls.get('cc_profile', null);
 const hasProfile = !!profile;
 profile = profile || { gender: 'boy', skin: 1, hair: 1, outfit: 4, outfit2: 0, style: 0, hairStyle: 0, hat: false, name: randName() };
-let settings = ls.get('cc_settings', { time: 'day', sound: true, music: true, voice: true, online: false });
+let settings = { ...DEFAULTS(), ...ls.get('cc_settings', {}) };
 let stats = ls.get('cc_stats', { games: 0, wins: 0, tags: 0, caught: 0, best: 0 });
 let playedIntro = false, currentScreen = 'home';
 
@@ -46,7 +47,7 @@ window.addEventListener('pointerdown', () => { audio.init(); if (!audio.musicMod
 function applySettings() {
   game.setTime(settings.time); $('btn-time').textContent = settings.time === 'day' ? '☀️' : '🌙';
   audio.setEnabled(settings.sound); audio.voice = settings.voice; audio.setMusicOn(settings.music);
-  $('btn-sound').textContent = settings.sound ? '🔊' : '🔇'; $('hud-sound').textContent = settings.sound ? '🔊' : '🔇'; ls.set('cc_settings', settings);
+  $('btn-sound').textContent = settings.sound ? '🔊' : '🔇'; $('hud-sound').textContent = settings.sound ? '🔊' : '🔇'; ls.set('cc_settings', settings); applyControlSettings({ game, input, audio, settings });
 }
 $('btn-time').onclick = () => { audio.init(); settings.time = settings.time === 'day' ? 'night' : 'day'; applySettings(); audio.sfx('pop'); };
 const toggleSound = () => { audio.init(); settings.sound = !settings.sound; applySettings(); };
@@ -80,7 +81,10 @@ $('btn-poke').onclick = () => { audio.sfx('pop'); game.poke(); };
 $('btn-avatar-save').onclick = () => { ls.set('cc_profile', profile); refreshChip(); audio.sfx('go'); show('map'); };
 
 // ------------------------------------------------------------------ map & time of day
-function syncMapUI() { document.querySelectorAll('.tcard').forEach((t) => t.classList.toggle('on', t.dataset.time === settings.time)); }
+function syncOpts() { document.querySelectorAll('#seg-diff button').forEach((b) => b.classList.toggle('on', b.dataset.diff === settings.difficulty)); document.querySelectorAll('#seg-role button').forEach((b) => b.classList.toggle('on', b.dataset.role === settings.role)); }
+document.querySelectorAll('#seg-diff button').forEach((b) => (b.onclick = () => { settings.difficulty = b.dataset.diff; applySettings(); syncOpts(); audio.sfx('pop'); }));
+document.querySelectorAll('#seg-role button').forEach((b) => (b.onclick = () => { settings.role = b.dataset.role; applySettings(); syncOpts(); audio.sfx('pop'); }));
+function syncMapUI() { syncOpts(); document.querySelectorAll('.tcard').forEach((t) => t.classList.toggle('on', t.dataset.time === settings.time)); }
 document.querySelectorAll('.tcard').forEach((t) => (t.onclick = () => { settings.time = t.dataset.time; applySettings(); syncMapUI(); audio.sfx('pop'); }));
 document.querySelectorAll('.mcard.locked').forEach((m) => (m.onclick = () => { audio.sfx('warn'); toastHome('🔒 That map is coming soon! The Society is ready to play.'); }));
 $('btn-start').onclick = () => startGame(!playedIntro);
@@ -89,7 +93,7 @@ function startGame(withIntro) {
   audio.init(); ls.set('cc_profile', profile);
   screens.forEach((s) => $('screen-' + s).classList.remove('show')); $('screen-results').classList.remove('show');
   input.reset(); input.enabled = false;
-  const begin = () => { game.startMatch({ profile, name: profile.name, time: settings.time }); input.enabled = true; };
+  const begin = () => { game.startMatch({ profile, name: profile.name, time: settings.time, difficulty: settings.difficulty, role: settings.role }); input.enabled = true; };
   if (withIntro) { playedIntro = true; playIntro(game, { time: settings.time, profile }, begin); } else begin();
 }
 $('btn-again').onclick = () => { $('screen-results').classList.remove('show'); startGame(false); };
@@ -144,4 +148,8 @@ if (!hasProfile) $('chip-name').textContent = 'New player';
 
 // ------------------------------------------------------------------ online play (rooms with friends)
 const soloAgain = () => { $('screen-results').classList.remove('show'); startGame(false); };
-initOnline({ game, hud, input, ls, modal, show, settings, applySettings, toast: toastHome, getProfile: () => profile, homeFn: goHome, setSoloAgain: (wrap) => wrap(soloAgain) });
+const online = initOnline({ game, hud, input, ls, modal, show, settings, applySettings, toast: toastHome, getProfile: () => profile, homeFn: goHome, setSoloAgain: (wrap) => wrap(soloAgain) });
+
+// ------------------------------------------------------------------ settings & pause menu
+const menu = initMenu({ game, input, audio, settings, applySettings, modal, show, ls, toast: toastHome });
+menu.setOnline(online);

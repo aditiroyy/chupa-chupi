@@ -9,7 +9,13 @@ import { Sim } from './npcsim.js';
 export { MAP, PHYS };
 const LIFT_STATUS = ['out', 'ok', 'maint'];
 const FAST = !!process.env.CC_FAST;                                            // CC_FAST=1 shortens every phase (used by the self-test)
-const COUNTDOWN = FAST ? 0.4 : 4.2, HIDE_TIME = FAST ? 3 : 30, SEEK_TIME = FAST ? 25 : 180, FINAL_CAP = 45, TICK = 1 / 15;
+const COUNTDOWN = FAST ? 0.4 : 4.2, HIDE_DEFAULT = 30, SEEK_DEFAULT = 180, FINAL_CAP = 45, TICK = 1 / 15;
+// Options the HOST can change in the waiting room. Every value is checked here, so a cheating client cannot send anything else.
+export const OPTIONS = {
+  maxPlayers: [2, 3, 4, 5, 6, 7, 8, 9, 10], seek: { short: 100, normal: 180, long: 300 }, hide: { short: 20, normal: 30, long: 45 },
+  events: [true, false], difficulty: { easy: { hints: 4, ev: 1.5 }, normal: { hints: 3, ev: 1 }, hard: { hints: 2, ev: 0.75 } },
+};
+export const defaultSettings = () => ({ maxPlayers: 10, seek: 'normal', hide: 'normal', events: true, difficulty: 'normal' });
 const HINT_RADIUS = 15, HINT_CD = 12, MAX_PLAYERS = 10, MIN_PLAYERS = 2, GRACE_MS = 25000;
 export const EMOTES = ['👋', '😂', '🤫', '👍', '🎉', '😮'];
 const CLUE_BY_KIND = { bush: ['rustle', 'rustle', 'step'], tree: ['rustle', 'whistle'], car: ['creak', 'creak', 'tap'], scooter: ['creak', 'object'], wall: ['behindwall', 'step'], pillar: ['behindwall', 'step'], play: ['tap', 'object', 'whistle'], tank: ['object', 'tap'], boxes: ['object', 'step'], stairs: ['step', 'tap'], curtain: ['step', 'whistle'], closet: ['tap', 'behindwall'] };
@@ -32,18 +38,18 @@ const finite = (...v) => v.every((x) => typeof x === 'number' && Number.isFinite
 export class Room {
   constructor(code, io, onEmpty) {
     this.code = code; this.io = io; this.onEmpty = onEmpty; this.players = new Map(); this.nextId = 1; this.hostId = null;
-    this.phase = 'lobby'; this.time = 'day'; this.phaseT = 0; this.t = 0; this.seekElapsed = 0; this.final = false; this.reports = [];
+    this.phase = 'lobby'; this.time = 'day'; this.settings = defaultSettings(); this.phaseT = 0; this.t = 0; this.seekElapsed = 0; this.final = false; this.reports = [];
     this.timer = setInterval(() => this.tick(), TICK * 1000);
   }
   destroy() { clearInterval(this.timer); }
 
   // ------------------------------------------------------------ people
   addPlayer(sock, name, profile) {
-    if (this.players.size >= MAX_PLAYERS) return { error: 'Room is full' };
+    if (this.players.size >= Math.min(MAX_PLAYERS, this.settings.maxPlayers)) return { error: 'Room is full' };
     if (this.phase !== 'lobby') return { error: 'A game is already running. Try again soon!' };
     const id = this.nextId++; const token = Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
     const used = new Set([...this.players.values()].map((p) => p.name)); let nm = safeName(name), n = 2; while (used.has(nm)) nm = `${safeName(name).split(' ').slice(0, 2).join(' ')} ${n++}`;
-    const p = { id, token, sock, name: nm, profile: safeProfile(profile), ready: false, connected: true, blocked: new Set(), emoteAt: 0, reported: 0 };
+    const p = { id, token, sock, finderCount: 0, name: nm, profile: safeProfile(profile), ready: false, connected: true, blocked: new Set(), emoteAt: 0, reported: 0 };
     this.players.set(id, p); if (!this.hostId) this.hostId = id; this.resetPlayer(p); this.broadcastLobby();
     return { p };
   }
@@ -55,7 +61,14 @@ export class Room {
     this.players.delete(p.id);
     if (!this.players.size) { this.destroy(); this.onEmpty(this.code); return; }
     if (this.hostId === p.id) this.hostId = [...this.players.keys()][0];
-    if (this.phase === 'lobby') this.broadcastLobby(); else { this.checkEnd(); this.broadcastRoster(); }
+    if (this.phase === 'lobby') { this.broadcastLobby(); return; }
+    if (this.phase === 'over') { this.broadcastRoster(); return; }
+    if (this.players.size < 2) { this.end('alone'); return; }                      // nobody left to play with
+    const all = [...this.players.values()]; const fs = all.filter((q) => q.role === 'finder'), hs = all.filter((q) => q.role === 'hider');
+    if (!fs.length && hs.length) {                                                 // the Finder left: a random Hider takes over, fairly
+      const n = pick(hs); n.role = 'finder'; n.hidden = null; n.frozen = this.phase === 'hide'; n.stunUntil = Date.now() + 3000; n.hintsLeft = this.hintStart; this.finderId = n.id; this.emitAll('promoted', { id: n.id });
+    }
+    this.broadcastRoster(); this.checkEnd();
   }
   disconnect(p) {
     p.connected = false; p.sock = null;
@@ -67,19 +80,29 @@ export class Room {
   emitTo(p, ev, data) { p.sock?.emit(ev, data); }
   emitAll(ev, data) { for (const p of this.players.values()) this.emitTo(p, ev, data); }
   roster() { return [...this.players.values()].map((p) => ({ id: p.id, name: p.name, profile: p.profile, role: p.role, caught: p.caught, ready: p.ready, host: p.id === this.hostId, connected: p.connected })); }
-  broadcastLobby() { this.emitAll('lobby', { code: this.code, time: this.time, hostId: this.hostId, players: this.roster(), min: MIN_PLAYERS }); }
+  broadcastLobby() { this.emitAll('lobby', { code: this.code, time: this.time, settings: this.settings, hostId: this.hostId, players: this.roster(), min: MIN_PLAYERS }); }
   broadcastRoster() { this.emitAll('roster', { players: this.roster() }); }
 
   // ------------------------------------------------------------ lobby actions
   setReady(p, on) { if (this.phase !== 'lobby') return; p.ready = !!on; this.broadcastLobby(); }
+  setSettings(p, a) {
+    if (p.id !== this.hostId || this.phase !== 'lobby' || !a || typeof a !== 'object') return; const s = this.settings, O = OPTIONS;
+    if (O.maxPlayers.includes(a.maxPlayers) && a.maxPlayers >= this.players.size) s.maxPlayers = a.maxPlayers;     // cannot go below the people already here
+    if (O.seek[a.seek]) s.seek = a.seek; if (O.hide[a.hide]) s.hide = a.hide; if (typeof a.events === 'boolean') s.events = a.events; if (O.difficulty[a.difficulty]) s.difficulty = a.difficulty;
+    this.broadcastLobby();
+  }
+  get hideTime() { return FAST ? 3 : OPTIONS.hide[this.settings.hide]; }
+  get seekTime() { return FAST ? 25 : OPTIONS.seek[this.settings.seek]; }
+  get hintStart() { return OPTIONS.difficulty[this.settings.difficulty].hints; }
   setTime(p, t) { if (p.id !== this.hostId || this.phase !== 'lobby') return; this.time = t === 'night' ? 'night' : 'day'; this.broadcastLobby(); }
   start(p) {
     if (p.id !== this.hostId || this.phase !== 'lobby') return { error: 'Only the host can start' };
     const ps = [...this.players.values()]; if (ps.length < MIN_PLAYERS) return { error: `Need at least ${MIN_PLAYERS} players` };
     if (ps.some((q) => q.id !== this.hostId && !q.ready)) return { error: 'Waiting for everyone to press READY' };
     ps.forEach((q) => { this.resetPlayer(q); q.ready = false; });
-    const finder = pick(ps); const sp = MAP.spawn; this.finderId = finder.id;
-    ps.forEach((q, i) => { q.role = q.id === finder.id ? 'finder' : 'hider'; const a = (i / ps.length) * Math.PI * 2; q.pos = { x: sp.x + Math.cos(a) * 3.2, y: 0, z: sp.z + Math.sin(a) * 3.2 }; q.yaw = a + Math.PI; });
+    const least = Math.min(...ps.map((q) => q.finderCount)); const finder = pick(ps.filter((q) => q.finderCount === least)); finder.finderCount++; const sp = MAP.spawn;   // fair rotation: whoever has been Finder least goes first
+    this.finderId = finder.id;
+    ps.forEach((q, i) => { q.role = q.id === finder.id ? 'finder' : 'hider'; const a = (i / ps.length) * Math.PI * 2; q.pos = { x: sp.x + Math.cos(a) * 3.2, y: 0, z: sp.z + Math.sin(a) * 3.2 }; q.yaw = a + Math.PI; if (q.role === 'finder') q.hintsLeft = this.hintStart; });
     this.lifts = MAP.lifts.map((L, i) => ({ id: L.id, status: LIFT_STATUS[i] })); this.final = false; this.rain = false; this.tailwind = false; this.sim = new Sim(this); this.seekElapsed = 0; this.order = []; this.maxTeam = 1; this.phase = 'countdown'; this.phaseT = COUNTDOWN; this.t = 0;
     this.emitAll('start', { time: this.time, finderId: finder.id, players: this.roster(), spawn: ps.map((q) => ({ id: q.id, x: q.pos.x, z: q.pos.z, yaw: q.yaw })) });
     return {};
@@ -91,8 +114,8 @@ export class Room {
     const dt = TICK; this.t += dt; const now = Date.now();
     if (this.phase === 'over') { if (now > this.overAt + 90000) this.toLobby(); return; }
     this.phaseT -= dt;
-    if (this.phase === 'countdown' && this.phaseT <= 0) { this.phase = 'hide'; this.phaseT = HIDE_TIME; for (const p of this.players.values()) if (p.role === 'finder') p.frozen = true; this.emitAll('phase', { phase: 'hide', phaseT: HIDE_TIME }); }
-    else if (this.phase === 'hide' && this.phaseT <= 0) { this.phase = 'seek'; this.phaseT = SEEK_TIME; this.lastCatchAt = 0; for (const p of this.players.values()) p.frozen = false; this.emitAll('phase', { phase: 'seek', phaseT: SEEK_TIME }); }
+    if (this.phase === 'countdown' && this.phaseT <= 0) { this.phase = 'hide'; this.phaseT = this.hideTime; for (const p of this.players.values()) if (p.role === 'finder') p.frozen = true; this.emitAll('phase', { phase: 'hide', phaseT: this.hideTime }); }
+    else if (this.phase === 'hide' && this.phaseT <= 0) { this.phase = 'seek'; this.phaseT = this.seekTime; this.lastCatchAt = 0; for (const p of this.players.values()) p.frozen = false; this.emitAll('phase', { phase: 'seek', phaseT: this.seekTime }); }
     else if (this.phase === 'seek') { this.seekElapsed += dt; if (this.phaseT <= 0) this.end('time'); }
     if (this.phase === 'hide' || this.phase === 'seek') this.tickPlayers(dt, now);
     this.sendSnapshots();

@@ -131,9 +131,10 @@ export class HUD {
 
   // ------------------------------------------------------------------ results
   showResults(s) {
-    const win = s.iWon, scr = $('screen-results'); this.showGame(false); scr.classList.add('show');
+    const win = s.iWon && s.reason !== 'alone', scr = $('screen-results'); this.showGame(false); scr.classList.add('show');
     const h = $('res-title'); h.textContent = win ? 'YOU WIN! 🏆' : s.hidersWin ? 'HIDERS WIN!' : 'FINDERS WIN!'; h.className = win ? '' : 'lose';
-    $('res-sub').textContent = s.hidersWin ? `🟢 ${s.winnerNames.join(', ')} stayed hidden until time ran out!` : `🔶 The Finder team caught everyone in ${s.total}s!`;
+    if (s.reason === 'alone') { h.textContent = 'MATCH ENDED'; h.className = 'lose'; }
+    $('res-sub').textContent = s.reason === 'alone' ? 'Everyone else left the room. Thanks for playing! 👋' : s.hidersWin ? `🟢 ${s.winnerNames.join(', ')} stayed hidden until time ran out!` : `🔶 The Finder team caught everyone in ${s.total}s!`;
     const box = (a, b) => `<div class="rbox"><small>${a}</small><b>${b}</b></div>`;
     $('res-grid').innerHTML = box('⏱️ Total match time', `${s.total} sec`) + box('🎯 Players caught', `${s.caught}`) + box('🏅 Longest surviving Hider', s.longest ? `${s.longest.name}` : '—') + box('🔎 Most successful Finder', s.bestFinder ? `${s.bestFinder.name} (${s.bestFinder.stats.caught})` : '—') + box('🙂 You survived', `${s.players.find((p) => p.name === s.me.name)?.survived ?? 0} sec`) + box('✋ You tagged', `${s.me.stats.caught}`);
     $('res-players').innerHTML = s.players.map((p) => `<span class="rp ${p.role === 'finder' ? 'f' : ''}">${p.profile.gender === 'girl' ? '👧' : '👦'} ${p.name} ${p.caught ? '🔶' : '🟢'}</span>`).join('');

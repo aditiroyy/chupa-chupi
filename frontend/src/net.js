@@ -1,7 +1,7 @@
 // Thin wrapper around Socket.IO. The browser only sends *requests*; the server decides what happens.
 import { io } from 'socket.io-client';
 
-const EVENTS = ['lobby', 'roster', 'start', 'phase', 'snap', 'fix', 'caught', 'final', 'over', 'hide:ok', 'hide:no', 'unhide:ok', 'tag:miss', 'hint:res', 'hint:no', 'boost:ok', 'distract:ok', 'noise', 'nev', 'emote', 'resume'];
+const EVENTS = ['lobby', 'roster', 'start', 'phase', 'snap', 'fix', 'caught', 'final', 'over', 'hide:ok', 'hide:no', 'unhide:ok', 'tag:miss', 'hint:res', 'hint:no', 'boost:ok', 'distract:ok', 'noise', 'nev', 'promoted', 'emote', 'resume'];
 
 export class Net {
   constructor() { this.sock = null; this.h = {}; this.id = null; this.code = null; this.token = null; this.sendAt = 0; this.connected = false; }

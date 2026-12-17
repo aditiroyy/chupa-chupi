@@ -212,8 +212,8 @@ export class Sim {
     if (this.rainT > 0) { this.rainT -= dt; if (this.rainT <= 0) { R.rain = false; this.out({ t: 'rain', on: false }); this.out({ t: 'toast', text: '🌤️ The rain stopped.', kind: 'info' }); } }
     if (this.liftT > 0) { this.liftT -= dt; if (this.liftT <= 0) { const L = R.lifts[1]; L.status = 'ok'; this.out({ t: 'lift', id: L.id, status: 'ok' }); const m = this.mohan; m.state = 'walk'; this.plan(m, 4.5, -32.4); m.onArrive = (k) => { k.state = 'work'; k.home = { x: 4.5, z: -32.4 }; }; this.out({ t: 'toast', text: '🛗 Block B lift works again!', kind: 'good' }); } }
     if (R.phase !== 'seek') return;
-    this.evT -= dt; if (this.evT <= 0) { this.evT = 20 + Math.random() * 16; this.nextEvent(); }
-    if (R.seekElapsed - R.lastCatchAt > 55 && this.catchFlag !== R.lastCatchAt) { this.catchFlag = R.lastCatchAt; this.trigger('distraction'); this.chupi(pick(COMMENTARY.noCatch)); }
+    const S = R.settings; if (S?.events !== false) { this.evT -= dt; if (this.evT <= 0) { this.evT = (20 + Math.random() * 16) * ({ easy: 1.5, normal: 1, hard: 0.75 }[S?.difficulty] || 1); this.nextEvent(); } }
+    if (R.settings?.events !== false && R.seekElapsed - R.lastCatchAt > 55 && this.catchFlag !== R.lastCatchAt) { this.catchFlag = R.lastCatchAt; this.trigger('distraction'); this.chupi(pick(COMMENTARY.noCatch)); }
     const fc = this.kids.filter((k) => k.role === 'finder').length, hc = this.kids.filter((k) => k.role === 'hider').length;
     if (fc >= 4 && hc >= 1 && !this.flags.tail) { this.flags.tail = true; R.tailwind = true; this.out({ t: 'toast', text: '🌬️ CHUPI gives Hiders a Sneaky Breeze: a little extra speed!', kind: 'good', tail: true }); this.chupi('The Finder team is big! Hiders get a Sneaky Breeze!'); }
     for (const h of this.kids) {
