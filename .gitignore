@@ -1,0 +1,20 @@
+# dependencies & build output
+node_modules/
+dist/
+build/
+
+# secrets / local config (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# logs, caches, OS and editor files
+*.log
+npm-debug.log*
+.vite/
+.DS_Store
+.idea/
+.vscode/
+.claude/

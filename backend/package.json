@@ -1,0 +1,18 @@
+{
+  "name": "chupa-chupi-server",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "CC_FAST=1 PORT=3999 node src/selftest.js",
+    "test:npc": "node src/npctest.js"
+  },
+  "dependencies": {
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
+  }
+}
