@@ -14,6 +14,7 @@ const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?
 
 const hud = new HUD();
 const game = new Game($('c'), hud);
+audio.caption = (t) => hud.caption(t);
 const input = new Input($('c'));
 game.input = input; hud.bind(game, input);
 window.__game = game; // handy for debugging in the browser console
@@ -84,17 +85,19 @@ $('btn-avatar-save').onclick = () => { ls.set('cc_profile', profile); refreshChi
 function syncOpts() { document.querySelectorAll('#seg-diff button').forEach((b) => b.classList.toggle('on', b.dataset.diff === settings.difficulty)); document.querySelectorAll('#seg-role button').forEach((b) => b.classList.toggle('on', b.dataset.role === settings.role)); }
 document.querySelectorAll('#seg-diff button').forEach((b) => (b.onclick = () => { settings.difficulty = b.dataset.diff; applySettings(); syncOpts(); audio.sfx('pop'); }));
 document.querySelectorAll('#seg-role button').forEach((b) => (b.onclick = () => { settings.role = b.dataset.role; applySettings(); syncOpts(); audio.sfx('pop'); }));
-function syncMapUI() { syncOpts(); document.querySelectorAll('.tcard').forEach((t) => t.classList.toggle('on', t.dataset.time === settings.time)); }
+function syncMapUI() { syncOpts(); document.querySelectorAll('.mcard').forEach((c) => c.classList.toggle('on', c.dataset.map === (settings.map || 'society'))); document.querySelectorAll('.tcard').forEach((t) => t.classList.toggle('on', t.dataset.time === settings.time)); }
 document.querySelectorAll('.tcard').forEach((t) => (t.onclick = () => { settings.time = t.dataset.time; applySettings(); syncMapUI(); audio.sfx('pop'); }));
-document.querySelectorAll('.mcard.locked').forEach((m) => (m.onclick = () => { audio.sfx('warn'); toastHome('🔒 That map is coming soon! The Society is ready to play.'); }));
+document.querySelectorAll('.mcard').forEach((m) => (m.onclick = () => { settings.map = m.dataset.map; applySettings(); syncMapUI(); audio.sfx('pop'); }));
 $('btn-start').onclick = () => startGame(!playedIntro);
+$('act-token').onclick = () => { audio.sfx('pop'); $('token-menu').classList.toggle('hidden'); };
+$('token-menu').querySelectorAll('button').forEach((b) => (b.onclick = () => { $('token-menu').classList.add('hidden'); if (b.dataset.ev) game.useToken(b.dataset.ev); }));
 
 function startGame(withIntro) {
   audio.init(); ls.set('cc_profile', profile);
   screens.forEach((s) => $('screen-' + s).classList.remove('show')); $('screen-results').classList.remove('show');
   input.reset(); input.enabled = false;
-  const begin = () => { game.startMatch({ profile, name: profile.name, time: settings.time, difficulty: settings.difficulty, role: settings.role }); input.enabled = true; };
-  if (withIntro) { playedIntro = true; playIntro(game, { time: settings.time, profile }, begin); } else begin();
+  const begin = () => { game.startMatch({ profile, name: profile.name, time: settings.time, difficulty: settings.difficulty, role: settings.role, map: settings.map || 'society' }); input.enabled = true; };
+  if (withIntro && (settings.map || 'society') === 'society') { playedIntro = true; playIntro(game, { time: settings.time, profile }, begin); } else begin();
 }
 $('btn-again').onclick = () => { $('screen-results').classList.remove('show'); startGame(false); };
 const goHome = () => { $('screen-results').classList.remove('show'); show('home'); };

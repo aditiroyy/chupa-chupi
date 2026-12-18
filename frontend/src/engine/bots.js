@@ -51,7 +51,7 @@ export class Bots {
   route(b, tx, tz, roofId) {
     const g = this.g, ph = g.physics, q = []; let sx = b.pos.x, sz = b.pos.z;
     const blocks = g.map.blocks;
-    if (b.pos.y > 0.9) {
+    if (b.pos.y > 0.9 && blocks.length) {
       const bl = blocks.find((k) => b.pos.x > k.x0 - 4 && b.pos.x < k.x1 + 4 && b.pos.z > k.z0 - 8 && b.pos.z < k.z1 + 9) || blocks[0]; const L = bl.link;
       if (b.pos.y > 3.5 && roofId === bl.id) { q.push([tx, tz]); return q; }
       if (b.pos.y > 3.5) q.push([L.roofX, L.roofZ], [L.topX, L.topZ]);
@@ -86,7 +86,7 @@ export class Bots {
 
   // ---------------------------------------------------------------- senses (what a kid could really perceive)
   seesFinder(b, f) {
-    const g = this.g, dx = f.pos.x - b.pos.x, dz = f.pos.z - b.pos.z, d = Math.hypot(dx, dz); const range = (g.settings.time === 'night' ? 12 : 17) * (g.rainOn ? 0.85 : 1) * this.D().vis;
+    const g = this.g, dx = f.pos.x - b.pos.x, dz = f.pos.z - b.pos.z, d = Math.hypot(dx, dz); const range = (g.settings.time === 'night' ? 12 : 17) * g.weather.sightMul * this.D().vis;
     if (d > range || Math.abs(f.pos.y - b.pos.y) > 3) return false; return !g.physics.sightBlocked(b.pos.x, b.pos.z, f.pos.x, f.pos.z, Math.min(b.pos.y, f.pos.y) + 1.0);
   }
   // nearest Finder this bot can see or hear (+ a short memory of the last time it did)
@@ -171,7 +171,7 @@ export class Bots {
   // ---------------------------------------------------------------- finders
   canSee(f, h) {
     const g = this.g; const dx = h.pos.x - f.pos.x, dz = h.pos.z - f.pos.z, d = Math.hypot(dx, dz);
-    const range = (g.settings.time === 'night' ? 10 : 13) * (g.rainOn ? 0.8 : 1) * this.D().vis * this.P(f).vision;
+    const range = (g.settings.time === 'night' ? 10 : 13) * g.weather.sightMul * this.D().vis * this.P(f).vision;
     if (d > range || Math.abs(h.pos.y - f.pos.y) > 2.5) return false;
     const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw); if ((dx * fx + dz * fz) / (d || 1) < 0.08) return false;
     return !g.physics.sightBlocked(f.pos.x, f.pos.z, h.pos.x, h.pos.z, Math.min(f.pos.y, h.pos.y) + 1.0);

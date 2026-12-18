@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { ROOF_Y, STILT_Y, HALF } from '../../../shared/map.js';
 import { mat } from './characters.js';
+import { buildThemed } from './world_themed.js';
+import { Collector, drawProps } from './props3d.js';
 
 const rnd = (() => { let s = 1337; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 
@@ -36,16 +38,16 @@ export class World {
     this.zoneDecals = [];
     this.tick = 0;
     this.powerCut = false;
-    this.rainOn = false;
+    this.rainI = 0; this.windI = 0;
     this.buildLights();
     this.buildSky();
-    this.buildGround();
-    this.buildBlocks();
-    this.buildProps();
+    if (map.theme && map.theme !== 'society') buildThemed(this);                      // Warehouse / School
+    else { this.buildGround(); this.buildBlocks(); this.buildProps(); if (map.decor.props?.length) { const C = new Collector(); drawProps(map.decor.props, C); C.build(this.scene); } }
     this.buildRain();
     this.setMode('day');
   }
 
+  canvasTex(...a) { return canvasTex(...a); }
   // ------------------------------------------------------------------ lights & sky
   buildLights() {
     this.hemi = new THREE.HemisphereLight('#ffffff', '#9ad06b', 0.9); this.scene.add(this.hemi);
@@ -79,7 +81,7 @@ export class World {
     this.sun.color.set(night ? '#a9bcff' : '#fff3d6'); this.sun.intensity = night ? 0.7 : 1.7; this.sun.position.set(night ? -30 : 30, 50, night ? -20 : 20);
     this.sunDisc.visible = !night; this.moonDisc.visible = night; this.stars.visible = night;
     this.clouds.forEach((c) => c.traverse((o) => { if (o.material) o.material.color.set(night ? '#2a3260' : '#ffffff'); }));
-    this.applyLights();
+    this._lastR = -1; this.applyLights(); if (this.rain) this.applyWeatherLook();
   }
   applyLights() {
     const night = this.mode === 'night' && true;
@@ -337,24 +339,56 @@ export class World {
     if (L.signMesh) { const parent = L.signMesh.parent; const pos = L.signMesh.position.clone(); parent.remove(L.signMesh); L.signMesh = signMesh(txt, 2.6, 0.5, L.status === 'ok' ? '#2d6a4f' : '#c1121f', '#fff'); L.signMesh.position.copy(pos); parent.add(L.signMesh); }
   }
 
-  // ------------------------------------------------------------------ rain
+  // ------------------------------------------------------------------ weather (rain, wind, puddles, power cuts) — all fade in GRADUALLY
   buildRain() {
     const n = 1400, p = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) { p[i * 3] = (Math.random() - 0.5) * 70; p[i * 3 + 1] = Math.random() * 30; p[i * 3 + 2] = (Math.random() - 0.5) * 70; }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
     this.rain = new THREE.Points(g, new THREE.PointsMaterial({ color: '#cfe8ff', size: 0.14, transparent: true, opacity: 0.75 })); this.rain.visible = false; this.rain.frustumCulled = false; this.scene.add(this.rain);
+    // drifting leaves for the wind
+    const ln = 70, lp = new Float32Array(ln * 3); for (let i = 0; i < ln; i++) { lp[i * 3] = (Math.random() - 0.5) * 60; lp[i * 3 + 1] = 0.5 + Math.random() * 5; lp[i * 3 + 2] = (Math.random() - 0.5) * 60; }
+    const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(lp, 3));
+    this.leaves = new THREE.Points(lg, new THREE.PointsMaterial({ color: '#8bc34a', size: 0.32, transparent: true, opacity: 0.9 })); this.leaves.visible = false; this.leaves.frustumCulled = false; this.scene.add(this.leaves);
+    // puddles: flat shiny discs on open ground that fade in as the ground gets wet
+    this.puddles = []; const M = this.map; let seed = 99; const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647); const pm = new THREE.MeshStandardMaterial({ color: '#7fa3c7', roughness: 0.08, metalness: 0.35, transparent: true, opacity: 0, depthWrite: false });
+    const geo = new THREE.CircleGeometry(1, 20); geo.rotateX(-Math.PI / 2);
+    for (let tries = 0; tries < 400 && this.puddles.length < 28; tries++) {
+      const x = (r() - 0.5) * 84, z = (r() - 0.5) * 84, rad = 0.8 + r() * 1.1; if ((M.rooms || []).some((q) => x > q.x0 - 1 && x < q.x1 + 1 && z > q.z0 - 1 && z < q.z1 + 1)) continue;
+      if (M.obs.some((o) => o.y0 < 1.5 && x > o.x0 - rad - 0.4 && x < o.x1 + rad + 0.4 && z > o.z0 - rad - 0.4 && z < o.z1 + rad + 0.4)) continue;
+      if (M.blocks.some((b) => x > b.x0 - 2 && x < b.x1 + 2 && z > b.z0 - 2 && z < b.z1 + 4)) continue;
+      const m = new THREE.Mesh(geo, pm); m.scale.set(rad, 1, rad * (0.7 + r() * 0.4)); m.position.set(x, 0.09, z); m.renderOrder = 2; this.scene.add(m); this.puddles.push({ x, z, r: rad });
+    }
+    this.puddleMat = pm;
   }
-  setRain(v) { this.rainOn = v; this.rain.visible = v; }
+  // w = the shared Weather object (rain / wind / wet / power). Called every frame, it only reads values.
+  setWeather(wx) {
+    const r = wx.rain, wnd = wx.wind; this.rainI = r; this.windI = wnd;
+    this.rain.visible = r > 0.02; this.rain.material.opacity = 0.75 * Math.min(1, r * 1.3); this.rain.geometry.setDrawRange(0, Math.floor(1400 * Math.min(1, r)));
+    this.leaves.visible = wnd > 0.05; this.leaves.material.opacity = Math.min(0.9, wnd);
+    this.puddleMat.opacity = 0.6 * Math.max(0, wx.wet - 0.1) / 0.9;
+    if (Math.abs(r - (this._lastR ?? -1)) > 0.02 || Math.abs(wnd - (this._lastW ?? -1)) > 0.05) { this._lastR = r; this._lastW = wnd; this.applyWeatherLook(); }
+    if (this.powerCut === wx.power) this.setPowerCut(!wx.power);
+  }
+  applyWeatherLook() {
+    const night = this.mode === 'night', r = this.rainI || 0;
+    const f = this.scene.fog; f.near = (night ? 28 : 70) * (1 - 0.45 * r); f.far = (night ? 105 : 170) * (1 - 0.35 * r);
+    this.sun.intensity = (night ? 0.7 : 1.7) * (1 - 0.45 * r); this.hemi.intensity = (night ? 0.62 : 0.95) * (1 - 0.15 * r);
+    const grey = new THREE.Color(night ? '#0c1438' : '#8fd6ff').lerp(new THREE.Color(night ? '#10162e' : '#98a6b3'), r); this.scene.background = grey; f.color.set(new THREE.Color(night ? '#121a46' : '#d6f1ff').lerp(new THREE.Color(night ? '#161b34' : '#aeb9c4'), r));
+  }
 
   update(dt, camPos) {
     this.tick += dt;
-    this.clouds.forEach((c, i) => { c.position.x += dt * (0.8 + (i % 3) * 0.3); if (c.position.x > 170) c.position.x = -170; });
+    this.clouds.forEach((c, i) => { c.position.x += dt * (0.8 + (i % 3) * 0.3) * (1 + 2.5 * (this.windI || 0)); if (c.position.x > 170) c.position.x = -170; });
     if (this.merry) this.merry.rotation.y += dt * 0.6;
     if (this.swing) this.swing.rotation.x = Math.sin(this.tick * 1.6) * 0.04;
-    if (this.rainOn && camPos) {
-      this.rain.position.set(camPos.x, 0, camPos.z);
-      const a = this.rain.geometry.attributes.position;
-      for (let i = 0; i < a.count; i++) { let y = a.getY(i) - dt * 26; if (y < 0) y = 30; a.setY(i, y); }
+    if (this.rain.visible && camPos) {
+      this.rain.position.set(camPos.x, 0, camPos.z); const a = this.rain.geometry.attributes.position, sx = (this.windI || 0) * 7;
+      for (let i = 0; i < a.count; i++) { let y = a.getY(i) - dt * 26; let x = a.getX(i) + dt * sx; if (x > 35) x -= 70; if (y < 0) y = 30; a.setY(i, y); a.setX(i, x); }
+      a.needsUpdate = true;
+    }
+    if (this.leaves.visible && camPos) {
+      this.leaves.position.set(camPos.x, 0, camPos.z); const a = this.leaves.geometry.attributes.position, sp = 4 + 10 * (this.windI || 0);
+      for (let i = 0; i < a.count; i++) { let x = a.getX(i) + dt * sp; if (x > 30) x -= 60; a.setX(i, x); a.setY(i, 0.6 + ((a.getY(i) - 0.6 + dt * (0.4 + Math.sin(this.tick * 2 + i))) % 5.5 + 5.5) % 5.5); a.setZ(i, a.getZ(i) + Math.sin(this.tick + i) * dt * 1.2); }
       a.needsUpdate = true;
     }
   }

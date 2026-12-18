@@ -35,6 +35,9 @@ export class HUD {
     while (this.el.toasts.children.length > 4) this.el.toasts.firstChild.remove();
     setTimeout(() => t.classList.add('out'), 3600); setTimeout(() => t.remove(), 4100);
   }
+  // caption for an important SOUND (rain, bell, siren...) — can be turned off in Settings
+  setToken(n) { $('act-token').classList.toggle('hidden', !(n > 0)); if (!(n > 0)) $('token-menu').classList.add('hidden'); }
+  caption(text) { if (this.subsOn === false) return; $('sub-name').textContent = '🔊 Sound'; $('sub-name').style.color = '#bde7ff'; $('sub-text').textContent = text; $('subtitle').classList.remove('hidden'); this.later('sub', () => $('subtitle').classList.add('hidden'), 3000); }
   subtitle(name, text, color = '#fff') {
     $('sub-name').textContent = name; $('sub-name').style.color = color === '#3b4a6b' ? '#9ec1ff' : '#ffd27a'; $('sub-text').textContent = text; $('subtitle').classList.remove('hidden'); this.later('sub', () => $('subtitle').classList.add('hidden'), 3800);
   }
@@ -97,14 +100,23 @@ export class HUD {
     const me = game.me; if (!me) return; const ctx = this.mm, W = 360, S = W / (HALF * 2); const X = (x) => (x + HALF) * S, Z = (z) => (z + HALF) * S;
     const roof = me.pos.y > 3; const lvl = roof ? 't' : 'g'; if (lvl !== this.lastLevel) { this.lastLevel = lvl; if (!this.floorManual || true) { this.floor = lvl; this.floorManual = false; document.querySelectorAll('.floors button').forEach((x) => x.classList.toggle('on', x.dataset.floor === lvl)); } }
     const M = game.map, night = game.settings.time === 'night', f = this.floor;
+    { const fl = document.querySelector('.floors'); if (fl) fl.style.display = M.blocks.length ? '' : 'none'; }
     ctx.clearRect(0, 0, W, W); ctx.fillStyle = night ? '#1f3a2b' : '#8cd15e'; ctx.fillRect(0, 0, W, W);
+    const soc = M.id === 'society';
+    if (soc) {
     // roads & paths
     ctx.fillStyle = night ? '#454a58' : '#7b8190'; ctx.fillRect(X(-3), Z(-34), 6 * S, 82 * S); ctx.fillRect(X(-24), Z(-8.5), 48 * S, 2 * S); ctx.fillRect(X(-24), Z(4.5), 48 * S, 2 * S);
     ctx.fillStyle = night ? '#3a3f4c' : '#a1a7b3'; ctx.fillRect(X(-22), Z(-5.2), 14 * S, 8.7 * S); ctx.fillRect(X(7), Z(-5.2), 15 * S, 8.7 * S);
     ctx.fillStyle = night ? '#6b4a2e' : '#e6a86a'; ctx.fillRect(X(-24), Z(17), 21 * S, 14 * S);
     ctx.fillStyle = night ? '#6a7f55' : '#d9cdb8'; ctx.fillRect(X(20), Z(6), 20 * S, 25 * S);
+    } else {
+    // other maps: draw the floors, walls and big props straight from the map data
+    const FC = { grass: '#8cd15e', concrete: '#b4b8bf', asphalt: '#6b7080', tile: '#e8e2d2', paving: '#d9cdb8', rubber: '#e6a86a', field: '#6fbf4a', wood: '#c58a55' };
+    M.decor.floors.forEach((fl, i) => { if (i === 0 && M.defaultFloor === 'grass') return; ctx.fillStyle = fl.color || FC[fl.type] || '#aaa'; ctx.globalAlpha = night ? 0.7 : 1; ctx.fillRect(X(fl.x0), Z(fl.z0), (fl.x1 - fl.x0) * S, (fl.z1 - fl.z0) * S); ctx.globalAlpha = 1; });
+    }
     // zones
     ctx.save(); M.zones.forEach((z) => { const isRoof = z.y0 >= 0; if ((f === 't') !== isRoof) return; ctx.fillStyle = z.risk === 'medium' ? 'rgba(255,212,0,.35)' : 'rgba(255,60,60,.38)'; ctx.fillRect(X(z.x0), Z(z.z0), (z.x1 - z.x0) * S, (z.z1 - z.z0) * S); }); ctx.restore();
+    if (soc) {
     // clubhouse, cabin
     const ch = M.decor.clubhouse; ctx.fillStyle = '#ffd6a5'; ctx.fillRect(X(ch.cx - ch.w / 2), Z(ch.cz - ch.d / 2), ch.w * S, ch.d * S); ctx.strokeStyle = '#8a5a2b'; ctx.lineWidth = 2; ctx.strokeRect(X(ch.cx - ch.w / 2), Z(ch.cz - ch.d / 2), ch.w * S, ch.d * S);
     const cb = M.decor.cabin; ctx.fillStyle = '#ff8a5c'; ctx.fillRect(X(cb.x - cb.w / 2), Z(cb.z - cb.d / 2), cb.w * S, cb.d * S);
@@ -120,6 +132,13 @@ export class HUD {
     // landmarks
     ctx.font = '20px system-ui'; ctx.textAlign = 'center'; if (f === 'g') { ctx.fillText('🛝', X(-28), Z(21)); ctx.fillText('🌼', X(30), Z(18)); ctx.fillText('🏠', X(-9), Z(13)); ctx.fillText('🛡️', X(9.5), Z(42.5)); ctx.fillText('🚪', X(0), Z(47)); ctx.fillText('🅿️', X(-15), Z(-1)); ctx.fillText('🅿️', X(15), Z(-1)); }
     ctx.fillStyle = 'rgba(30,120,40,.9)'; if (f === 'g') M.decor.trees.forEach((t) => { ctx.beginPath(); ctx.arc(X(t.x), Z(t.z), 4, 0, 7); ctx.fill(); });
+    } else {
+    M.obs.forEach((o) => { if (!o.vis) return; ctx.fillStyle = '#6d5a4a'; ctx.fillRect(X(o.x0), Z(o.z0), Math.max(2, (o.x1 - o.x0) * S), Math.max(2, (o.z1 - o.z0) * S)); });
+    M.decor.props.forEach((p) => { ctx.fillStyle = p.color || '#b08a5a'; ctx.globalAlpha = 0.85; ctx.fillRect(X(p.x - p.w / 2), Z(p.z - p.d / 2), Math.max(2, p.w * S), Math.max(2, p.d * S)); ctx.globalAlpha = 1; });
+    ctx.fillStyle = 'rgba(30,120,40,.9)'; M.decor.trees.forEach((t) => { ctx.beginPath(); ctx.arc(X(t.x), Z(t.z), 4, 0, 7); ctx.fill(); }); ctx.fillStyle = 'rgba(60,160,60,.9)'; M.decor.bushes.forEach((t) => { ctx.beginPath(); ctx.arc(X(t.x), Z(t.z), 3, 0, 7); ctx.fill(); });
+    ctx.font = '700 15px Fredoka Variable, system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#2b1a4a'; M.rooms.forEach((r) => { if ((r.x1 - r.x0) * (r.z1 - r.z0) > 60) ctx.fillText(r.name.replace('the ', ''), X((r.x0 + r.x1) / 2), Z((r.z0 + r.z1) / 2) + 5); });
+    ctx.font = '22px system-ui'; ctx.fillText('🚪', X(M.spawn.x), Z(M.spawn.z + 24));
+    }
     // recommended spot (CHUPI tip)
     if (game.tipSpot && game.time < game.tipT && me.role === 'hider') { const s = game.tipSpot; ctx.strokeStyle = '#ff9f1c'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(X(s.x), Z(s.z), 8 + Math.sin(game.time * 6) * 3, 0, 7); ctx.stroke(); }
     // teammates (only the Finder team can see its own team; hiders are never shown)

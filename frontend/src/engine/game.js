@@ -1,6 +1,8 @@
 // CHUPA CHUPI — game core: scene, player, roles, hiding, catching, team expansion, timer.
 import * as THREE from 'three';
-import { buildMap, zoneAt, STEP, PLAYER_R, ROOF_Y, HALF } from '../../../shared/map.js';
+import { Weather } from '../../../shared/weather.js';
+import { EVENTS } from '../../../shared/dialogue.js';
+import { buildMap, surfaceAt, indoorAt, zoneAt, STEP, PLAYER_R, ROOF_Y, HALF } from '../../../shared/map.js';
 import { BOT_NAMES, COMMENTARY } from '../../../shared/dialogue.js';
 import { World } from './world.js';
 import { Physics, rectDist } from './physics.js';
@@ -15,6 +17,10 @@ import { Chupi } from './chupi.js';
 const HIDE_TIME = 30, SEEK_TIME = 180;
 const SPEEDS = { sneak: 2.3, walk: 4.2, run: 5.6, sprint: 7.6 };
 const NOISE = { sneak: 3, walk: 6.5, run: 11, sprint: 16 };
+const LANDMARKS_BY_MAP = {
+  warehouse: [{ n: 'Main Gate', x: 0, z: 40 }, { n: 'Loading Bay', x: 0, z: -42 }, { n: 'Container Yard', x: -28, z: 18 }, { n: 'Container Yard', x: 28, z: 18 }, { n: 'Machine Room', x: -34, z: -31 }, { n: 'Office', x: 33, z: -32 }, { n: 'Canteen', x: -34, z: -2 }, { n: 'Rack Aisle', x: -22, z: -20 }, { n: 'Rack Aisle', x: 22, z: -20 }, { n: 'Conveyor Belt', x: 0, z: -24 }, { n: 'Guard Cabin', x: -9, z: 42 }, { n: 'Truck Yard', x: 15, z: 38 }, { n: 'Forklift Lane', x: 0, z: -6 }],
+  school: [{ n: 'School Gate', x: 0, z: 44 }, { n: 'Assembly Ground', x: 0, z: 4 }, { n: 'Playground', x: -27, z: 27 }, { n: 'Sports Field', x: 29, z: 27 }, { n: 'Corridor', x: 0, z: -26 }, { n: 'Library', x: 17, z: -35 }, { n: 'Science Lab', x: 4, z: -35 }, { n: 'Canteen', x: 12, z: -17 }, { n: "Principal's Office", x: 23, z: -17 }, { n: 'Staff Room', x: 31, z: -35 }, { n: 'Computer Lab', x: 33, z: -17 }, { n: 'Entrance Hall', x: 0, z: -16 }, { n: 'Class 1', x: -32, z: -35 }, { n: 'Class 2', x: -20, z: -35 }, { n: 'Class 3', x: -8, z: -35 }, { n: 'Class 4', x: -32, z: -17 }, { n: 'Class 5', x: -20, z: -17 }, { n: 'Art Room', x: -10, z: -17 }, { n: 'Bicycle Stand', x: 12, z: 38 }],
+};
 const LANDMARKS = [
   { n: 'Playground', x: -28, z: 20 }, { n: 'Garden', x: 28, z: 18 }, { n: 'Clubhouse', x: -9, z: 13 }, { n: 'Security Gate', x: 0, z: 42 }, { n: 'Parking', x: -15, z: -2 }, { n: 'Parking', x: 15, z: 0 },
   { n: 'Block A', x: -28, z: -22 }, { n: 'Block B', x: 28, z: -22 }, { n: 'Block C', x: 0, z: -40 }, { n: 'Main Road', x: 0, z: 25 },
@@ -29,6 +35,7 @@ export class Game {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 1.75));
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.weather = new Weather(); this.evToken = 0;
     this.map = buildMap(); this.physics = new Physics(this.map);
     this.world = new World(this.map); this.scene = this.world.scene;
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
@@ -50,17 +57,26 @@ export class Game {
     this.renderer.setSize(w, h, false); this.camera.aspect = w / h;
     this.baseFov = w / h < 0.8 ? 72 : 60; this.camera.fov = this.baseFov + this.fovK; this.camera.updateProjectionMatrix();
   }
+  // Switch to another map (Society / Warehouse / School). Rebuilds the 3D world, physics, hiding-spot markers and grown-ups.
+  setMap(id = 'society') {
+    if (this.map && this.map.id === id) return;
+    this.clearPreview(); this.clearEntities(); this.npcs.reset(); this.tipSpot = null;
+    const old = this.world; this.map = buildMap(id); this.physics = new Physics(this.map);
+    this.world = new World(this.map); this.scene = this.world.scene; this.world.setMode(this.settings.time || 'day');
+    old.scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    this.spotMarkers = this.buildSpotMarkers(); audio.setMap(id);
+  }
   setTime(mode) { this.settings.time = mode; this.world.setMode(mode); document.body.dataset.time = mode; }
 
   // ================================================================ spot markers (help young kids find hiding places)
   buildSpotMarkers() {
-    const emo = { car: '🚗', scooter: '🛵', bush: '🌿', tree: '🌳', pillar: '🏛️', stairs: '🪜', wall: '🧱', play: '🛝', tank: '🛢️', boxes: '📦', curtain: '🪟', closet: '🚪' };
+    const emo = { crate: '📦', pallet: '📦', shelf: '🗄️', barrel: '🛢️', sacks: '🌾', container: '🚛', truck: '🚚', forklift: '🏗️', machine: '⚙️', conveyor: '➡️', desk: '🪑', table: '🍽️', cupboard: '🗄️', bookshelf: '📚', bench: '🪑', bike: '🚲', bin: '🗑️', planter: '🪴', goal: '⚽', board: '📋', generator: '🔌', cabin: '🏠', dustbin: '🗑️', shed: '🛖', rickshaw: '🛺', hedge: '🌿', bricks: '🧱', meter: '⚡', car: '🚗', scooter: '🛵', bush: '🌿', tree: '🌳', pillar: '🏛️', stairs: '🪜', wall: '🧱', play: '🛝', tank: '🛢️', boxes: '📦', curtain: '🪟', closet: '🚪' };
     const cache = {}; const group = new THREE.Group(); this.scene.add(group); const out = [];
     this.map.spots.forEach((s) => {
-      const key = s.kind; if (!cache[key]) {
+      const key = s.kind + (s.emoji || ''); if (!cache[key]) {
         const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
         g.fillStyle = 'rgba(255,255,255,0.92)'; g.beginPath(); g.arc(64, 62, 52, 0, 7); g.fill(); g.strokeStyle = '#ff9f1c'; g.lineWidth = 8; g.stroke();
-        g.font = '64px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(emo[key] || '🙈', 64, 68);
+        g.font = '64px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(s.emoji || emo[s.kind] || '🙈', 64, 68);
         const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; cache[key] = t;
       }
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cache[key], transparent: true, depthTest: false })); sp.scale.set(1.1, 1.1, 1); sp.renderOrder = 8; sp.visible = false;
@@ -93,7 +109,7 @@ export class Game {
   // ================================================================ modes
   startAttract() {
     this.mode = 'menu'; this.clearPreview(); this.clearEntities(); this.npcs.reset(); this.setPhase('idle'); this.hud.showGame(false);
-    this.world.setRain(false); this.world.setPowerCut(false); audio.setMusic('menu');
+    this.resetWeather(); audio.setMusic('menu');
   }
   clearPreview() { if (this.previewActor) { this.scene.remove(this.previewActor.root); this.previewActor = null; } }
   showPreview(profile) {
@@ -102,9 +118,10 @@ export class Game {
   }
   poke() { this.previewJump = 0.6; }
 
-  startMatch({ profile, name, time, bots = 5, forceRole = null, difficulty = 'normal', role = 'mixed' }) {
+  startMatch({ profile, name, time, bots = 5, forceRole = null, difficulty = 'normal', role = 'mixed', map = 'society' }) {
+    this.setMap(map);
     this.difficulty = DIFFICULTY[difficulty] ? difficulty : 'normal'; if (role === 'hider' || role === 'finder') forceRole = role;
-    this.net = null; delete document.body.dataset.online;
+    this.net = null; delete document.body.dataset.online; this.settings.events = true;
     this.clearPreview(); this.clearEntities(); this.setTime(time); this.mode = 'match'; this.noiseEvents = []; this.tipSpot = null;
     this.matchStats = { startedAt: performance.now(), caughtOrder: [], winner: null, maxTeam: 1 };
     const used = new Set(); const names = [...BOT_NAMES].sort(() => Math.random() - 0.5);
@@ -131,7 +148,7 @@ export class Game {
     this.entities.forEach((e, i) => { const a = (i / this.entities.length) * Math.PI * 2; e.pos.set(sp.x + Math.cos(a) * 3.2, 0, sp.z + Math.sin(a) * 3.2); e.yaw = a + Math.PI; e.avatar.root.rotation.y = 0; this.syncEntity(e, 0); });
     this.cam.yaw = Math.PI; this.cam.pitch = 0.36; this.cam.dist = 7.5;
     this.npcs.reset(); this.npcs.spawn(); this.chupi.reset(); this.bots.reset();
-    this.world.setRain(false); this.world.setPowerCut(false);
+    this.resetWeather(); let tk = 0; try { tk = localStorage.getItem('cc_token') === '1' ? 1 : 0; localStorage.setItem('cc_token', '0'); } catch (e) { /* private mode */ } this.evToken = tk; this.hud.setToken(tk);
     this.map.lifts.forEach((L, i) => { L.status = ['out', 'ok', 'maint'][i]; this.world.updateLiftVisual(L); });
     this.finalTriggered = false; this.finalBoostLeft = 0;
     this.me.hintsLeft = 3; this.me.tipsLeft = 2; this.me.distLeft = 2; this.me.hintCd = 0; this.me.boostReady = false;
@@ -146,7 +163,7 @@ export class Game {
 
   // ================================================================ ONLINE MATCH (the server is the referee)
   startOnlineMatch(msg, net, profile) {
-    this.net = net; this.myNetId = net.id; document.body.dataset.online = '1';
+    this.net = net; this.myNetId = net.id; document.body.dataset.online = '1'; this.setMap(msg.mapId || 'society');
     this.clearPreview(); this.clearEntities(); this.setTime(msg.time); this.mode = 'match'; this.noiseEvents = []; this.tipSpot = null; this.finalTriggered = false; this.finalMode = false;
     this.matchStats = { startedAt: performance.now(), caughtOrder: [], winner: null, maxTeam: 1 };
     for (const p of msg.players) {
@@ -157,9 +174,9 @@ export class Game {
     }
     this.originalFinder = this.entities.find((e) => e.netId === msg.finderId);
     this.cam.yaw = Math.PI; this.cam.pitch = 0.36; this.cam.dist = 7.5; this.camDist = undefined;
-    this.npcs.spawnVisual(); this.chupi.reset(); this.bots.reset(); this.world.setRain(false); this.world.setPowerCut(false);
+    this.npcs.spawnVisual(); this.chupi.reset(); this.bots.reset(); this.resetWeather();
     this.map.lifts.forEach((L, i) => { L.status = ['out', 'ok', 'maint'][i]; this.world.updateLiftVisual(L); });
-    this.finalBoostLeft = 0; this.me.hintsLeft = 3; this.me.tipsLeft = 2; this.me.distLeft = 2; this.me.hintCd = 0; this.me.boostReady = false; this.netSendT = 0; this.waitingHide = false;
+    this.hud.setToken(this.evToken); this.finalBoostLeft = 0; this.me.hintsLeft = 3; this.me.tipsLeft = 2; this.me.distLeft = 2; this.me.hintCd = 0; this.me.boostReady = false; this.netSendT = 0; this.waitingHide = false;
     this.hud.showGame(true); this.hud.setRoleBadge(this.me.role); this.refreshTeams();
     this.setPhase('countdown'); this.phaseT = 4.2; this.lastCount = 99;
     this.hud.banner(this.me.role === 'finder' ? 'YOU ARE THE FINDER!' : 'YOU ARE A HIDER!', this.me.role === 'finder' ? 'Count to 30 while everyone hides, then find them all!' : `${this.originalFinder.name} is the Finder. Run and hide!`, this.me.role === 'finder' ? '#ff7a00' : '#16c172', 3600);
@@ -183,7 +200,7 @@ export class Game {
     const n = e.net, k = Math.min(1, dt * 12);
     if (n.inSnap) { e.pos.x += (n.tx - e.pos.x) * k; e.pos.y += (n.ty - e.pos.y) * k; e.pos.z += (n.tz - e.pos.z) * k; let d = n.tyaw - e.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); e.yaw += d * Math.min(1, dt * 14); }
     e.speed = n.inSnap ? n.speed : 0; e.mode = n.mode; e.pose = e.hidden ? e.hidden.opt.pose : n.pose; e.noiseR = 0;
-    if (e.mode !== 'sneak' && n.inSnap && e.speed > 3 && this.me && this.me.pos.distanceTo(e.pos) < 14 && (e.stepT = (e.stepT || 0) - dt) <= 0) { e.stepT = 0.5; if (e.mode === 'run' || e.mode === 'sprint') audio.sfx('step', { x: e.pos.x, y: 0.3, z: e.pos.z }); }
+    if (e.mode !== 'sneak' && n.inSnap && e.speed > 3 && this.me && this.me.pos.distanceTo(e.pos) < 14 && (e.stepT = (e.stepT || 0) - dt) <= 0) { e.stepT = 0.5; if (e.mode === 'run' || e.mode === 'sprint') this.footstep(e); }
     this.syncEntity(e, dt);
   }
   sendInput(dt) {
@@ -217,7 +234,7 @@ export class Game {
   loop() {
     requestAnimationFrame(this.loop);
     const dt = Math.min(0.05, this.clock.getDelta()); this.time += dt;
-    this.world.update(dt, this.camera.position);
+    this.tickWeather(dt); this.world.update(dt, this.camera.position);
     if (this.mode === 'menu') this.updateAttract(dt);
     else if (this.mode === 'avatar') this.updateAvatar(dt);
     else if (this.mode === 'cutscene') this.cutscene?.update(dt);
@@ -370,9 +387,9 @@ export class Game {
         const ox = e.pos.x, oz = e.pos.z; e.pos.x = nx; e.pos.z = nz; this.physics.resolve(e.pos);
         speed = Math.hypot(e.pos.x - ox, e.pos.z - oz) / dt; e.stats.dist += speed * dt; if (e.human && speed < Math.hypot(vx, vz) * 0.5) { e.vx *= 0.5; e.vz *= 0.5; }   // sliding along walls, not pushing into them
         const ty = mi.decel ? e.yaw : Math.atan2(mi.x, mi.z); let d = ty - e.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); e.yaw += d * Math.min(1, dt * 14);
-        e.noiseR = speed > 0.6 ? (NOISE[e.mode] || 6) * (this.rainOn ? 0.6 : 1) : 0;
+        e.noiseR = speed > 0.6 ? (NOISE[e.mode] || 6) * this.weather.noiseMul : 0;
         // footsteps: others hear them spatially
-        e.stepT = (e.stepT || 0) - dt * Math.min(1.6, speed / 3.6); if (e.stepT <= 0) { e.stepT = 0.5; if (e.mode === 'sneak') { if (e.human) audio.sfx('stepsoft'); } else if (e.human) audio.sfx('stepsoft'); else if (this.me && this.me.pos.distanceTo(e.pos) < 14 && (e.mode === 'run' || e.mode === 'sprint')) audio.sfx('step', { x: e.pos.x, y: 0.3, z: e.pos.z }); }
+        e.stepT = (e.stepT || 0) - dt * Math.min(1.6, speed / 3.6); if (e.stepT <= 0) { e.stepT = 0.5; if (e.human) this.footstep(e, true); else if (this.me && this.me.pos.distanceTo(e.pos) < 14 && (e.mode === 'run' || e.mode === 'sprint')) this.footstep(e); }
       } else e.noiseR = 0;
       e.speed = speed;
       // vertical
@@ -549,6 +566,9 @@ export class Game {
     this.matchStats.winner = hidersWin ? 'hiders' : 'finders';
     audio.setMusic('off'); this.hud.vignette(null); this.hud.counting(null);
     const iWon = hidersWin ? me.role === 'hider' : me.role === 'finder';
+    // EVENT TOKEN for the next match: surviving Hiders if the Hiders won, otherwise the Finder who caught the most (same rule as online)
+    if (!this.net) { const top = Math.max(...this.entities.map((e) => e.stats.caught || 0)); const earned = hidersWin ? me.role === 'hider' && !me.caught : (me.stats.caught || 0) > 0 && (me.stats.caught || 0) >= top; try { localStorage.setItem('cc_token', earned ? '1' : '0'); } catch (e) { /* private mode */ } }
+    this.evToken = 0; this.hud.setToken(0);
     audio.sfx(iWon ? 'win' : 'lose');
     this.mode = 'match';
     setTimeout(() => this.showResults(reason, hidersWin, iWon), 1800);
@@ -595,8 +615,8 @@ export class Game {
   updateNoiseEvents(dt) { this.noiseEvents.forEach((n) => { n.t += dt; }); this.noiseEvents = this.noiseEvents.filter((n) => n.t < 12); }
   areaName(p) {
     if (p.y > 3) { const b = this.map.blocks.find((bl) => p.x > bl.x0 && p.x < bl.x1 && p.z > bl.z0 && p.z < bl.z1); return b ? `the ${b.name} terrace` : 'the terrace'; }
-    let best = null, bd = 1e9; for (const l of LANDMARKS) { const d = Math.hypot(l.x - p.x, l.z - p.z); if (d < bd) { bd = d; best = l; } }
-    return bd < 16 ? `the ${best.n}` : 'the courtyard';
+    const LM = LANDMARKS_BY_MAP[this.map.id] || LANDMARKS; let best = null, bd = 1e9; for (const l of LM) { const d = Math.hypot(l.x - p.x, l.z - p.z); if (d < bd) { bd = d; best = l; } }
+    return bd < 16 ? `the ${best.n}` : this.map.id === 'society' ? 'the courtyard' : this.map.id === 'school' ? 'the school grounds' : 'the warehouse yard';
   }
 
   // ---------------------------------------------------------------- camera
@@ -668,5 +688,31 @@ export class Game {
     for (const p of this.particles) { p.life -= dt; p.v.y -= 12 * dt; p.m.position.addScaledVector(p.v, dt); p.m.rotation.x += dt * 8; p.m.scale.setScalar(Math.max(0.01, p.life)); }
     this.particles = this.particles.filter((p) => { if (p.life <= 0) { this.scene.remove(p.m); p.m.geometry.dispose(); p.m.material.dispose(); return false; } return true; });
   }
-  get rainOn() { return this.world.rainOn; }
+  get rainOn() { return this.weather.raining; }
+  // footstep sound that matches the ground (grass, tile, wood, concrete...) and puddles
+  footstep(e, own = false) {
+    const p = e.pos, sf = surfaceAt(this.map, p.x, p.z), wet = this.weather.wet > 0.25; const pud = this.weather.wet > 0.35 && this.world.puddles?.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < q.r + 0.3);
+    audio.footstep(sf, own ? null : { x: p.x, y: 0.3, z: p.z }, { soft: e.mode === 'sneak', wet, puddle: pud });
+  }
+  resetWeather() { this.weather.reset(); this.world.setWeather(this.weather); this.world.setPowerCut(false); audio.setWeather(this.weather); }
+  // SOLO: start a weather event (online, the server does this and tells everyone)
+  weatherEvent(kind) {
+    const W = this.weather; if ((kind === 'rain' && W.tr) || (kind === 'wind' && W.tw) || (kind === 'power' && !W.power)) return false;
+    W.start(kind); const sub = { rain: 'Footsteps are harder to hear!', wind: 'A windy gust covers small sounds!', power: 'The lights flicker off for a moment!' }[kind];
+    this.hud.eventBanner(EVENTS[kind], sub); this.chupi.say(kind === 'rain' ? 'Rain mode! Footsteps are harder to hear!' : kind === 'wind' ? 'A big gust of wind! Sneaky sounds are covered.' : 'Power cut! It is dark for a few seconds.'); audio.weatherStart(kind); return true;
+  }
+  tickWeather(dt) {
+    const ended = this.weather.update(dt);
+    if (ended.length && !this.net) this.hud.toast(ended.includes('rain') ? '🌤️ The rain stopped.' : ended.includes('wind') ? '🍃 The wind calmed down.' : '💡 The lights are back!', 'info');
+    this.world.setWeather(this.weather); audio.setWeather(this.weather);
+    if (this.me && this.mode === 'match' && (this.envT = (this.envT || 0) - dt) <= 0) { this.envT = 0.25; audio.setEnv(indoorAt(this.map, this.me.pos.x, this.me.pos.z)); }
+  }
+  // EVENT TOKEN (the previous round's winner): one small fair event per round
+  useToken(ev) {
+    if (!(this.evToken > 0) || this.phase !== 'seek') { this.hud.toast('The token works during the search time!', 'warn'); return; }
+    if (this.net) { this.net.send('token', { ev }); return; }
+    if (this.settings.events === false || this.phaseT < 20) { this.hud.toast('Not right now — try again in a moment!', 'warn'); return; }
+    const ok = ev === 'rain' || ev === 'wind' ? this.weatherEvent(ev) : this.npcs.trigger(ev); if (!ok) { this.hud.toast('That event is already happening!', 'warn'); return; }
+    this.evToken = 0; this.hud.setToken(0); this.hud.toast(`🎟️ You used the Event Token: ${({ rain: 'Rain 🌧️', wind: 'Wind 🌬️', distraction: 'Distraction 📣', patrol: 'Grown-up round 🚶' })[ev]}!`, 'info');
+  }
 }

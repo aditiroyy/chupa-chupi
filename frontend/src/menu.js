@@ -3,13 +3,13 @@ const $ = (id) => document.getElementById(id);
 
 export const DEFAULTS = () => ({ time: 'day', sound: true, music: true, voice: true, online: false,
   lookSens: matchMedia('(pointer:coarse)').matches ? 1.25 : 1, invertY: false, joySens: 1, joySize: 1, btnSize: 1, lefty: false,
-  difficulty: 'normal', role: 'mixed', gfx: matchMedia('(pointer:coarse)').matches ? 'medium' : 'high', volMusic: 1, volSfx: 1, volVoice: 1 });
+  difficulty: 'normal', role: 'mixed', gfx: matchMedia('(pointer:coarse)').matches ? 'medium' : 'high', volMusic: 1, volSfx: 1, volVoice: 1, volAmb: 1, subs: true, map: 'society' });
 
 // Push the saved settings into the game, controls, audio and CSS.
 export function applyControlSettings({ game, input, audio, settings: s }) {
   game.camCfg.sens = s.lookSens; game.camCfg.inv = !!s.invertY; input.cfg.joySens = s.joySens;
   const r = document.documentElement.style; r.setProperty('--joy-size', s.joySize); r.setProperty('--btn-scale', s.btnSize); document.body.classList.toggle('lefty', !!s.lefty);
-  audio.setVol('music', s.volMusic); audio.setVol('sfx', s.volSfx); audio.setVol('voice', s.volVoice);
+  audio.setVol('music', s.volMusic); audio.setVol('sfx', s.volSfx); audio.setVol('voice', s.volVoice); audio.setVol('amb', s.volAmb ?? 1); game.hud.subsOn = s.subs !== false;
   if (game.gfx !== s.gfx) game.setGraphics(s.gfx);
 }
 
@@ -19,7 +19,7 @@ export function initMenu(ctx) {
   const sw = (k, label) => `<div class="srow"><span>${label}</span><button class="switch ${settings[k] ? 'on' : ''}" data-sw="${k}"></button></div>`;
   function renderSettings() {
     $('settings-body').innerHTML = `<h3>🎮 Controls</h3>${slider('lookSens', '👀 Camera speed', 0.4, 2.5, 0.05)}${sw('invertY', '↕️ Invert look up/down')}${slider('joySens', '🕹️ Joystick sensitivity', 0.6, 1.6, 0.05)}${slider('joySize', '🕹️ Joystick size', 0.7, 1.5, 0.05)}${slider('btnSize', '🔘 Button size', 0.8, 1.4, 0.05)}${sw('lefty', '🤚 Left-handed layout')}
-      <h3>🔊 Sound</h3>${sw('sound', '🔊 Sound on (mute all)')}${slider('volMusic', '🎵 Music', 0, 1, 0.05)}${slider('volSfx', '🥁 Sound effects', 0, 1, 0.05)}${slider('volVoice', '🗣️ Grown-up voices', 0, 1, 0.05)}
+      <h3>🔊 Sound</h3>${sw('sound', '🔊 Sound on (mute all)')}${slider('volMusic', '🎵 Music', 0, 1, 0.05)}${slider('volSfx', '🥁 Sound effects', 0, 1, 0.05)}${slider('volVoice', '🗣️ Grown-up voices', 0, 1, 0.05)}${slider('volAmb', '🌿 Ambience (birds, wind, rain)', 0, 1, 0.05)}${sw('subs', '💬 Show captions for sounds')}
       <h3>🖼️ Graphics</h3><div class="seg">${['low', 'medium', 'high'].map((g) => `<button data-gfx="${g}" class="${settings.gfx === g ? 'on' : ''}">${g[0].toUpperCase() + g.slice(1)}</button>`).join('')}</div><small>Low is best for older phones and keeps them cool.</small>
       <button class="btn sm" id="set-reset">↩️ Reset to normal</button>`;
     const body = $('settings-body');

@@ -49,6 +49,7 @@ io.on('connection', (sock) => {
   on('hint', () => room?.hint(me));
   on('boost', () => room?.boost(me));
   on('distract', () => room?.distract(me));
+  on('token', (m) => room?.useToken(me, m?.ev));
   on('lift', (a) => room?.lift(me, String(a.block), a.dir));
   on('mreply', (a) => room?.sim?.motherReply(me, a.i));
   on('emote', (a) => room?.emote(me, a.id));

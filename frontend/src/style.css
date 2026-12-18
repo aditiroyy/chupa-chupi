@@ -239,3 +239,10 @@ body.lefty .joy-zone { left: auto; right: 0; } body.lefty .joystick { left: auto
 @media (max-height: 460px) { .host-opts { max-height: 36vh; overflow-y: auto; } }
 .host-opts { flex-shrink: 0; } @media (max-height: 460px) { .host-opts { max-height: none; overflow: visible; } }
 .host-opts { box-sizing: border-box; } .opt-row .seg { min-width: 0; } .opt-row .seg button { min-width: 0; flex: 1 1 0; white-space: nowrap; font-size: 13px; padding: 7px 2px; }
+
+/* event token menu */
+.token-menu { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30; background: #fff; border-radius: 22px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 8px; width: min(420px, 92vw); justify-content: center; box-shadow: 0 8px 0 rgba(0,0,0,.25); border: 5px solid #8a3ffc; pointer-events: auto; }
+.token-menu b { width: 100%; text-align: center; font-size: 16px; color: #5b21b6; }
+.token-menu button { font: inherit; font-size: 15px; font-weight: 700; padding: 8px 12px; border-radius: 14px; border: 3px solid #d8b4fe; background: #f5eaff; color: #4c1d95; cursor: pointer; }
+.token-menu button.x { background: #eee; border-color: #ccc; color: #555; }
+#act-token { animation: pulse 1.2s infinite; }

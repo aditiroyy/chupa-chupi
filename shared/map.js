@@ -7,7 +7,19 @@ export const HALF = 48;         // world is 96 x 96
 export const ROOF_Y = 6.4;
 export const STILT_Y = 2.4;
 
-export function buildMap() {
+import { buildWarehouse } from './map_warehouse.js';
+import { buildSchool } from './map_school.js';
+import { newMap } from './mapkit.js';
+export { surfaceAt, indoorAt } from './mapkit.js';
+
+export const MAPS = [
+  { id: 'society', name: 'Sunshine Society', blurb: 'Hide behind cars, climb to the terrace!', emoji: '🏢🌳🛝' },
+  { id: 'warehouse', name: 'Sunrise Warehouse', blurb: 'Racks, trucks and a container yard!', emoji: '📦🚚🏭' },
+  { id: 'school', name: 'Rainbow Public School', blurb: 'Classrooms, lockers and a playground!', emoji: '🏫📚⚽' },
+];
+export function buildMap(id = 'society') { return id === 'warehouse' ? buildWarehouse() : id === 'school' ? buildSchool() : buildSociety(); }
+
+function buildSociety() {
   const obs = [];    // {x0,x1,z0,z1,y0,y1,tag}
   const surf = [];   // flat {x0,x1,z0,z1,top} | ramp {..., axis,a,b,ya,yb}
   const spots = [];  // hiding spots
@@ -217,8 +229,34 @@ export function buildMap() {
   // finalise zones (cabin edge helper)
   zones.push({ id: 'cabin_edge', type: 'cabin', name: 'Cabin Side', x0: 5, x1: 14, z0: 38, z1: 47, y0: -1, y1: 5, risk: 'high', mult: 2.0, warn: 'GATE AREA — Guards here!' });
 
+  // ---------- MORE hiding places (v3): bins, planters, bike stands, meter boxes, a tool shed, brick piles, hedges, auto-rickshaws ----------
+  {
+    const X = newMap('x', 'x'); const C = (x, z, w, d, m = 1.4) => Math.abs(x) - w / 2 > 4.2 && Math.abs(x) + w / 2 < 46 && Math.abs(z) + d / 2 < 46 &&
+      ![...obs, ...X.M.obs].some((o) => o.y0 < 3 && x + w / 2 + m > o.x0 && x - w / 2 - m < o.x1 && z + d / 2 + m > o.z0 && z - d / 2 - m < o.z1) && !decor.buildings.some?.((b) => false);
+    const add = (type, x, z, w, d, h, color, kind) => { if (C(x, z, w, d)) X.prop(type, x, z, w, d, h, { color, spot: kind || type }); };
+    [[-34, -6], [34, -6], [-14, -30], [14, -30], [-8, 10], [8, 34], [-36, 30], [36, 30], [-20, 40], [22, 38], [-42, 8], [42, 12]].forEach(([x, z]) => add('bin', x, z, 1.1, 1.1, 1.2, '#2f9e6e'));
+    [[-10, -9], [10, -9], [-18, 16], [18, 14], [-12, 36], [26, 38], [-40, 14], [40, 20], [-6, 22], [6, 18]].forEach(([x, z]) => add('planter', x, z, 1.4, 1.4, 1.1, '#c4553d'));
+    [[-24, -8.5], [24, -8.5], [-38, -2], [38, -2], [-20, 34], [20, 30], [-44, 20]].forEach(([x, z]) => add('bike', x, z, 3.6, 1.0, 1.1, '#2c3e50'));
+    [[-40, -30], [40, -30], [-40, 30], [41, 3]].forEach(([x, z]) => add('generator', x, z, 1.8, 1.1, 1.3, '#5c6b73'));
+    [[-43, -18], [43, -18], [-43, -30], [43, -40], [-6, -47], [24, -47]].forEach(([x, z]) => add('cabinet', x, z, 1.6, 0.6, 1.5, '#9aa5b1', 'meter'));
+    [[-42, 40], [42, 40], [44, -10]].forEach(([x, z]) => add('shed', x, z, 3.2, 2.6, 2.4, '#b07a4a'));
+    [[-44, -4], [44, -4], [30, -36], [-30, -36], [-16, 44]].forEach(([x, z]) => add('bricks', x, z, 2.4, 1.2, 1.0, '#c0562f'));
+    [[-32, 34], [-24, 38], [34, 34], [26, 34], [-30, 12], [30, 12], [-14, 26], [14, 38]].forEach(([x, z]) => add('hedge', x, z, 5, 1.1, 1.3, '#2f8a3e'));
+    [[-40, 22], [40, 24], [-14, 22], [-26, -1], [26, 1]].forEach(([x, z]) => add('rickshaw', x, z, 2.8, 1.5, 1.7, '#f2c200'));
+    [[-20, 26], [20, 26], [-6, 20], [6, 22]].forEach(([x, z]) => add('bench', x, z, 2.4, 0.9, 0.8, '#a67c52'));
+    obs.push(...X.M.obs); decor.props = X.M.decor.props;
+    X.M.spots.forEach((s) => { s.zone = (zones.find((zn) => s.x >= zn.x0 && s.x <= zn.x1 && s.z >= zn.z0 && s.z <= zn.z1 && zn.y0 < 1) || {}).id || null; spots.push(s); });
+  }
+
   // ---------- generic helpers (also used by clients) ----------
-  const out = { obs, surf, spots, zones, lifts, links, blocks, decor, HALF };
+  const out = { id: 'society', name: 'Sunshine Society', theme: 'society', obs, surf, spots, zones, lifts, links, blocks, decor, HALF, defaultFloor: 'grass', rooms: [], puddles: [], windows: [], npcs: [], patrol: [], noisePts: [] };
+  // what is under your feet (footstep sounds)
+  out.floors = [{ x0: -3, x1: 3, z0: -34, z1: 48, type: 'asphalt' }, { x0: -24, x1: 24, z0: -8.5, z1: -6.5, type: 'asphalt' }, { x0: -24, x1: 24, z0: 4.5, z1: 6.5, type: 'asphalt' }, { x0: -12, x1: 12, z0: -9, z1: 5, type: 'asphalt' },
+    { x0: -24, x1: -3, z0: 17, z1: 31, type: 'rubber' }, { x0: 20, x1: 40, z0: 6, z1: 31, type: 'paving' }, { x0: -24, x1: 24, z0: -34, z1: -32, type: 'paving' }, { x0: -22, x1: -8, z0: -5.2, z1: 3.5, type: 'concrete' }, { x0: 7, x1: 22, z0: -5.2, z1: 3.5, type: 'concrete' },
+    ...blocks.map((b) => ({ x0: b.x0, x1: b.cx, z0: b.z0, z1: b.z1 + 1.2, type: 'concrete' })), { x0: ch.cx - ch.w / 2, x1: ch.cx + ch.w / 2, z0: ch.cz - ch.d / 2, z1: ch.cz + ch.d / 2, type: 'wood', indoor: true }];
+  out.rooms = [{ x0: ch.cx - ch.w / 2, x1: ch.cx + ch.w / 2, z0: ch.cz - ch.d / 2, z1: ch.cz + ch.d / 2, name: 'the clubhouse', kind: 'club' }];
+  out.npcKinds = ['raju', 'shyam', 'mohan', 'das', 'gupta', 'sharma', 'iyer']; out.eventsAllowed = ['mother', 'carowner', 'patrol', 'terrace', 'dog', 'complaint', 'rain', 'wind', 'power', 'lift', 'distraction', 'evening'];
+  out.noisePts = [[-30, 6], [30, 4], [0, 28], [-20, -30], [22, -34], [0, 14]];
   out.spotById = Object.fromEntries(spots.map((s) => [s.id, s]));
 
   // NPC schedule data (routes). Points are ground waypoints [x,z]; 'roof' targets use a block id.

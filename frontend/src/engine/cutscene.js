@@ -10,6 +10,7 @@ const CAPTIONS = {
 
 export function playIntro(game, { time, profile }, done) {
   const g = game, night = time === 'night';
+  if (g.map.id !== 'society') { g.clearPreview(); g.clearEntities(); g.npcs.reset(); g.setTime(time); done(); return; }   // the sneak-out movie is a Society story
   g.clearPreview(); g.clearEntities(); g.npcs.reset(); g.setTime(time); g.mode = 'cutscene';
   const cut = document.getElementById('cut'), cap = document.getElementById('cut-caption'), skip = document.getElementById('cut-skip');
   cut.classList.remove('hidden'); g.hud.showGame(false);

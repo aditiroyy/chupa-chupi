@@ -77,7 +77,7 @@ export function initOnline(ctx) {
   ];
   function renderOpts() {
     const amHost = lobby.hostId === net?.id, s = lobby.settings || {};
-    $('lobby-opts').innerHTML = `<div class="opt-head">⚙️ Game options ${amHost ? '' : '<small>(only the host can change these)</small>'}</div>` + `<div class="opt-row"><span>🗺️ Map</span><div class="seg"><button class="on" disabled>Sunshine Society</button></div></div>`
+    $('lobby-opts').innerHTML = `<div class="opt-head">⚙️ Game options ${amHost ? '' : '<small>(only the host can change these)</small>'}</div>` + `<div class="opt-row"><span>🗺️ Map</span><div class="seg">${[['society', '🏢 Society'], ['warehouse', '📦 Warehouse'], ['school', '🏫 School']].map(([v, t]) => `<button data-opt="map" data-val="${v}" class="${(s.map || 'society') === v ? 'on' : ''}" ${!amHost ? 'disabled' : ''}>${t}</button>`).join('')}</div></div>`
       + OPT.map(([k, label, vals]) => `<div class="opt-row"><span>${label}</span><div class="seg">${vals.map(([v, t]) => `<button data-opt="${k}" data-val="${v}" class="${String(s[k]) === String(v) ? 'on' : ''}" ${!amHost || (k === 'maxPlayers' && v < lobby.players.length) ? 'disabled' : ''}>${t}</button>`).join('')}</div></div>`).join('');
     $('lobby-opts').querySelectorAll('[data-opt]').forEach((b) => (b.onclick = () => { const k = b.dataset.opt, raw = b.dataset.val, v = raw === 'true' ? true : raw === 'false' ? false : /^\d+$/.test(raw) ? +raw : raw; net.send('lobby:settings', { [k]: v }); audio.sfx('pop'); }));
   }
@@ -140,6 +140,7 @@ export function initOnline(ctx) {
     n.on('hint:res', (r) => game.chupi.netHint(game.me, r));
     n.on('hint:no', (d) => { hud.toast(d.why === 'cd' ? `CHUPI is resting… ${d.cd}s` : 'No CHUPI hints left!', d.why === 'cd' ? 'info' : 'warn'); audio.sfx('warn'); });
     n.on('distract:ok', (d) => { game.me.distLeft = d.left; audio.sfx('object', { x: d.x, y: 1, z: d.z }); hud.toast('🔔 Plink! A sound far away... sneaky!', 'good'); });
+    n.on('token', (d) => { game.evToken = d.have; hud.setToken(d.have); });
     n.on('noise', (d) => game.emitNoise(new THREE.Vector3(d.x, 0, d.z), d.r, d.kind, null));
     n.on('nev', (e) => {
       if (!game.net) return; const me = game.me;
@@ -152,7 +153,7 @@ export function initOnline(ctx) {
         case 'scolded': me.stun = e.stun; me.stats.scolded++; me.moveIntent = null; hud.toast('😅 Oops! Leave this area or find another hiding spot!', 'warn'); break;
         case 'toast': hud.toast(e.text, e.kind); if (e.sfx) audio.sfx(e.sfx); if (e.stun) me.stun = e.stun; if (e.tail) game.hiders().forEach((h) => { h.hasTailwind = true; }); break;
         case 'slow': me.slow = e.s; break;
-        case 'rain': game.world.setRain(e.on); if (e.on) audio.sfx('rain'); break;
+        case 'weather': { const before = game.weather.state(); game.weather.apply(e); if (e.rain && !before.rain) audio.weatherStart('rain'); if (e.wind && !before.wind) audio.weatherStart('wind'); if (!e.power && before.power) audio.weatherStart('power'); break; }
         case 'lift': { const L = game.map.lifts.find((l) => l.id === e.id); if (L) { L.status = e.status; game.world.updateLiftVisual(L); } break; }
         case 'mother': hud.eventBanner(EVENTS.mother, 'Mummy is calling you!'); hud.motherDialog(e.name, e.text, MOTHER_REPLIES, (r) => net.send('mreply', { i: MOTHER_REPLIES.indexOf(r) })); break;
         default: break;

@@ -137,6 +137,12 @@ export function npcFromKind(kind) {
     case 'das': return buildPerson({ kid: false, gender: 'girl', skin: '#d19a6c', top: '#d4457f', bottom: '#d4457f', saree: true, hairStyle: 'ponytail', hair: '#222', bindi: true, can: true, scale: 1.15 });
     case 'sharma': return buildPerson({ kid: false, gender: 'girl', skin: '#d6a074', top: '#e0683a', bottom: '#e0683a', saree: true, hairStyle: 'ponytail', hair: '#1c1410', bindi: true, scale: 1.15 });
     case 'iyer': return buildPerson({ kid: false, gender: 'girl', skin: '#b9814f', top: '#2f8f83', bottom: '#2f8f83', saree: true, hairStyle: 'ponytail', hair: '#1c1410', bindi: true, specs: true, scale: 1.15 });
+    case 'bahadur': return buildPerson({ kid: false, skin: '#c28a5c', top: '#6e7f99', bottom: '#2c3a55', style: 'tee', hat: 'guard', moustache: true, stick: true, whistle: true, belt: true, scale: 1.18, shoe: '#222' });
+    case 'kishan': return buildPerson({ kid: false, skin: '#b07548', top: '#f2c200', bottom: '#3a4a6a', style: 'tee', hat: 'helmet', scale: 1.16, shoe: '#3a2a1a' });
+    case 'mehta': return buildPerson({ kid: false, skin: '#c9966a', top: '#f1f1f1', bottom: '#3a3a4a', style: 'tee', hair: '#333', specs: true, moustache: true, scale: 1.18, shoe: '#222' });
+    case 'ramu': return buildPerson({ kid: false, skin: '#a86f42', top: '#d9c7a0', bottom: '#8a7a55', style: 'tee', hat: 'guard', moustache: true, scale: 1.14, shoe: '#3a2a1a' });
+    case 'deshpande': return buildPerson({ kid: false, gender: 'girl', skin: '#d6a074', top: '#2f8f83', bottom: '#2f8f83', saree: true, hairStyle: 'ponytail', hair: '#1c1410', bindi: true, specs: true, scale: 1.15 });
+    case 'verma': return buildPerson({ kid: false, skin: '#c9966a', top: '#ffffff', bottom: '#2a3a5c', style: 'tee', hair: '#555', specs: true, moustache: true, scale: 1.22, shoe: '#111' });
     default: return buildPerson({ kid: false, skin: '#caa078', top: '#888', scale: 1.15 });
   }
 }

@@ -3,7 +3,7 @@
 // imperfect senses (vision cone + hearing radius) and can never catch a Hider for the Finder team.
 import * as THREE from 'three';
 import { npcFromKind, animate } from './characters.js';
-import { NPCS, MOTHER_REPLIES, EVENTS } from '../../../shared/dialogue.js';
+import { NPCS, MOTHER_REPLIES, EVENTS, ERRANDS } from '../../../shared/dialogue.js';
 import { zoneAt, STILT_Y, ROOF_Y } from '../../../shared/map.js';
 import { audio } from './audio.js';
 
@@ -18,7 +18,7 @@ const pick = (a) => a[(Math.random() * a.length) | 0];
 
 export class NpcManager {
   constructor(game) { this.g = game; this.list = []; this.t = 0; }
-  reset() { this.list.forEach((n) => this.g.scene.remove(n.root)); this.list = []; this.t = 0; }
+  reset() { this.list.forEach((n) => { this.g.scene.remove(n.root); delete this[n.kind]; }); this.list = []; this.t = 0; this.byKind = null; }
 
   make(kind, x, z, opts = {}) {
     const def = NPCS[kind]; const av = npcFromKind(kind); const root = new THREE.Group(); root.add(av.root);
@@ -26,7 +26,16 @@ export class NpcManager {
     n.icon = makeIcon('!'); n.icon.position.y = av.height + 0.9; n.icon.visible = false; root.add(n.icon);
     root.visible = n.active; this.g.scene.add(root); this.list.push(n); return n;
   }
+  // Warehouse / School: the grown-ups come straight from the map data
+  spawnGeneric() {
+    const M = this.g.map;
+    for (const d of M.npcs) {
+      const n = this.make(d.kind, d.x, d.z, { route: d.route }); n.pspeed = d.speed || 2.1; n.nosy = false; n.homeState = 'idle'; this[d.kind] = n;
+      n.routeIdx = 0; this.startPatrol(n); n.timer = Math.random() * 3;
+    }
+  }
   spawn() {
+    if (this.g.map.id !== 'society') return this.spawnGeneric();
     const g = this.g, M = g.map; const A = M.blocks[0], B = M.blocks[1], C = M.blocks[2];
     this.raju = this.make('raju', 0, 36, { route: M.routes.raju });
     this.shyam = this.make('shyam', 8, 40, { route: M.routes.shyam, yaw: Math.PI });
@@ -45,7 +54,7 @@ export class NpcManager {
   // ------------------------------------------------------------------ ONLINE: the server runs the grown-ups, we only draw them
   spawnVisual() {
     this.reset(); const M = this.g.map;
-    for (const k of ['raju', 'shyam', 'mohan', 'das', 'gupta', 'sharma', 'iyer']) { const n = this.make(k, 0, 0, { active: false }); n.net = { tx: 0, ty: 0, tz: 0, tyaw: 0, first: true, speed: 0, pose: 'stand', ic: 0 }; }
+    for (const k of M.npcKinds) { const n = this.make(k, 0, 0, { active: false }); n.net = { tx: 0, ty: 0, tz: 0, tyaw: 0, first: true, speed: 0, pose: 'stand', ic: 0 }; }
     this.byKind = Object.fromEntries(this.list.map((n) => [n.kind, n]));
   }
   onSnap(arr) {
@@ -89,15 +98,15 @@ export class NpcManager {
   // ------------------------------------------------------------------ detection of kids
   senseKids(n, dt) {
     const g = this.g; if (!n.vision || n.cooldown > 0) return;
-    const night = g.settings.time === 'night', rain = g.rainOn;
+    const night = g.settings.time === 'night', W = g.weather;
     for (const k of g.entities) {
       if (k.lift) continue; const dx = k.pos.x - n.pos.x, dz = k.pos.z - n.pos.z, d = Math.hypot(dx, dz); const dy = Math.abs(k.pos.y - n.pos.y);
       let gain = 0; if (dy < 2.8 && d < 26) {
         const zn = zoneAt(g.map, k.pos.x, k.pos.z, k.pos.y); const mult = zn ? zn.mult : 1;
-        const visR = n.vision * (k.hidden ? 0.3 : 1) * (k.mode === 'sneak' ? 0.75 : 1) * (night ? 0.8 : 1) * (rain ? 0.8 : 1);
+        const visR = n.vision * (k.hidden ? 0.3 : 1) * (k.mode === 'sneak' ? 0.75 : 1) * (night ? 0.8 : 1) * W.sightMul;
         const fx = Math.sin(n.yaw), fz = Math.cos(n.yaw); const dot = (dx * fx + dz * fz) / (d || 1);
         if (d < visR && dot > 0.34 && !g.physics.sightBlocked(n.pos.x, n.pos.z, k.pos.x, k.pos.z, Math.min(n.pos.y, k.pos.y) + (k.hidden ? 0.7 : 1.2))) gain += (1.2 - d / visR) * 1.5 * mult;
-        const hear = Math.min(k.noiseR * (zn ? 1.15 : 1), n.hearing * (rain ? 0.7 : 1));
+        const hear = Math.min(k.noiseR * (zn ? 1.15 : 1), n.hearing * W.hearMul);
         if (k.noiseR > 0 && d < hear) { gain += 0.3 * mult; if (n.state === 'patrol' || n.state === 'idle' || n.state === 'work' || n.state === 'water') { if (n.state !== 'investigate' && Math.random() < dt * 1.4 && !n.nosy) { n.state = 'investigate'; n.invPos = { x: k.pos.x + (Math.random() - 0.5) * 4, z: k.pos.z + (Math.random() - 0.5) * 4 }; n.timer = 4; if (n.kind === 'raju' || n.kind === 'shyam') { this.plan(n, n.invPos.x, n.invPos.z, k.pos.y > 3 ? null : null); if (Math.random() < 0.5) this.say(n, pick(n.def.investigate)); } } }
         }
       }
@@ -114,11 +123,12 @@ export class NpcManager {
     if (zn?.type === 'terrace' && d.terrace) return pick(d.terrace);
     if (zn?.type === 'lift' && d.lift) return pick(d.lift);
     if (zn?.type === 'parking' && d.basement && Math.random() < 0.5) return pick(d.basement);
+    if (zn && !['terrace', 'lift', 'parking'].includes(zn.type) && d[zn.type] && Math.random() < 0.6) return pick(d[zn.type]);
     return pick(d.spot || d.call);
   }
   scoldEffect(n, k) {
     const g = this.g; if (k.hidden) g.forceOut(k);
-    k.stun = n.kind === 'shyam' ? 1.1 : 1.6; k.npcImmune = 9; k.stats.scolded++; k.moveIntent = null;
+    k.stun = n.def.stun || (n.kind === 'shyam' ? 1.1 : 1.6); k.npcImmune = 9; k.stats.scolded++; k.moveIntent = null;
     g.emitNoise(k.pos, 15, 'scold', n);
     if (k.human) g.hud.toast('😅 Oops! Leave this area or find another hiding spot!', 'warn');
     else k.bot.state = 'idle';
@@ -152,7 +162,7 @@ export class NpcManager {
       case 'work': n.pose = n.timer < 0 ? 'stand' : 'water'; if (n.timer < -2) { n.timer = 2 + Math.random() * 3; if (n.kind === 'mohan') audio.sfx('tap', { x: n.pos.x, y: 1, z: n.pos.z }); } break;
       case 'idle':
         if (n.timer <= 0) { if (n.route) this.startPatrol(n); else n.timer = 3; } break;
-      case 'patrol': if (this.walk(n, dt, n.kind === 'shyam' ? 1.7 : 2.1)) { n.state = 'idle'; n.timer = 1.5 + Math.random() * 2.5; if (n.kind === 'raju' && Math.random() < 0.3) audio.sfx('whistle', { x: n.pos.x, y: 2, z: n.pos.z }); } break;
+      case 'patrol': if (this.walk(n, dt, n.pspeed || (n.kind === 'shyam' ? 1.7 : 2.1))) { n.state = 'idle'; n.timer = 1.5 + Math.random() * 2.5; if (n.kind === 'raju' && Math.random() < 0.3) audio.sfx('whistle', { x: n.pos.x, y: 2, z: n.pos.z }); } break;
       case 'walk': if (this.walk(n, dt, n.walkSpeed || 2.3)) { n.state = 'idle'; n.timer = 0.5; const cb = n.onArrive; n.onArrive = null; cb && cb(n); } break;
       case 'investigate':
         if (n.path.length && n.pi < n.path.length) { if (this.walk(n, dt, 2.6)) { n.timer = 2.2; } } else { n.pose = 'search'; if (n.timer <= 0) { n.state = 'return'; this.plan(n, n.home.x, n.home.z); n.state = n.route ? 'patrol' : 'return'; if (n.state === 'patrol') { n.routeIdx = Math.max(0, n.routeIdx - 1); this.startPatrol(n); } } }
@@ -198,8 +208,27 @@ export class NpcManager {
   }
 
   // ------------------------------------------------------------------ events (the director calls these)
+  // A grown-up of the Warehouse / School walks somewhere, makes a sound, looks around, then goes back to the round.
+  errand(type) {
+    const g = this.g, E = EVENTS[type], R = ERRANDS[type], M = g.map; const who = R.npc === 'all' ? this.list : this.list.filter((n) => n.kind === R.npc);
+    const free = who.filter((n) => n.state !== 'scold' && n.state !== 'detect'); if (!free.length) return false;
+    free.forEach((n, i) => {
+      let d = R.dest; if (d === 'patrol') d = pick(M.patrol); else if (d === 'noise') d = pick(M.noisePts);
+      if (R.npc === 'all') d = [d[0] + (i - 1) * 2.5, d[1] + (i % 2) * 2.5];
+      n.state = 'walk'; n.walkSpeed = R.speed; this.plan(n, d[0], d[1]);
+      n.onArrive = (m) => { m.state = 'investigate'; m.timer = R.linger; m.path = []; m.pi = 0; m.pose = 'search'; if (m.def[R.say]) this.say(m, pick(m.def[R.say])); };
+    });
+    const n0 = free[0]; g.hud.eventBanner(E, R.chupi); audio.sfx(R.sfx, { x: n0.pos.x, y: 2, z: n0.pos.z }); g.chupi.say(R.chupi); return true;
+  }
   trigger(type) {
     const g = this.g, E = EVENTS[type]; const hud = g.hud;
+    if (type === 'rain' || type === 'wind' || type === 'power') return g.weatherEvent(type);
+    if (g.map.id !== 'society') {
+      if (ERRANDS[type] && ERRANDS[type].map === g.map.id) return this.errand(type);
+      if (type === 'patrol') { const n = pick(this.list.filter((x) => x.state !== 'scold' && x.state !== 'detect')); if (!n) return false; const s = pick(g.map.patrol); n.state = 'walk'; n.walkSpeed = 3.0; this.plan(n, s[0], s[1]); n.onArrive = (m) => { m.state = 'investigate'; m.timer = 4; m.path = []; m.pi = 0; this.say(m, pick(m.def.investigate)); }; hud.eventBanner(E); g.chupi.say(`${n.def.name} is checking around!`); audio.sfx('whistle', { x: n.pos.x, y: 2, z: n.pos.z }); return true; }
+      if (type === 'distraction') { const p = pick(g.map.noisePts); const sound = pick(['object', 'tap', 'creak', 'rustle', 'clang']); audio.sfx(sound, { x: p[0], y: 1, z: p[1] }); g.emitNoise(new THREE.Vector3(p[0], 0, p[1]), 16, 'distract', null); hud.eventBanner(E, 'Something made a sound...'); return true; }
+      return false;
+    }
     switch (type) {
       case 'patrol': {
         const spots = [[-14, -2], [14, -2], [-24, -14], [24, -14]]; const s = pick(spots); const n = this.raju; if (n.state === 'scold' || n.state === 'detect') return false;
@@ -278,6 +307,7 @@ export class NpcManager {
     return true;
   }
   motherSearch(dt) {
+    if (!this.sharma) return;
     for (const m of [this.sharma, this.iyer]) {
       if (!m.searching) continue; m.searching.t -= dt; const kid = m.searching.kid;
       if (m.state === 'idle' && m.searching.t > 3) { const g = this.g; this.plan(m, kid.pos.x + (Math.random() - 0.5) * 8, kid.pos.z + 4); m.state = 'walk'; m.onArrive = (mm) => { mm.state = 'idle'; mm.timer = 2; }; }

@@ -2,7 +2,7 @@
 // It reads the real game state (roles, positions, NPCs, zones, events) but NEVER shows exact coordinates of Hiders.
 // The decision functions are pure-ish and isolated so an LLM could be plugged in later (see ai-agent/README.md).
 import * as THREE from 'three';
-import { COMMENTARY } from '../../../shared/dialogue.js';
+import { COMMENTARY, ERRANDS } from '../../../shared/dialogue.js';
 import { audio } from './audio.js';
 import { zoneAt } from '../../../shared/map.js';
 
@@ -96,7 +96,6 @@ export class Chupi {
   update(dt) {
     const g = this.g, me = g.me; if (!me) return;
     this.sayCd -= dt; this.warnCd -= dt; if (me.hintCd > 0) me.hintCd -= dt;
-    if (g.rainTimer > 0) { g.rainTimer -= dt; if (g.rainTimer <= 0) { g.world.setRain(false); g.hud.toast('🌤️ The rain stopped.', 'info'); } }
     if (g.liftTimer > 0) { g.liftTimer -= dt; if (g.liftTimer <= 0) { const B = g.map.lifts[1]; B.status = 'ok'; g.world.updateLiftVisual(B); const m = g.npcs.mohan; m.state = 'walk'; g.npcs.plan(m, 4.5, -32.4); m.onArrive = (k) => { k.state = 'work'; k.home = { x: 4.5, z: -32.4 }; }; g.hud.toast('🛗 Block B lift works again!', 'good'); } }
     if (g.phase !== 'seek') return;
     // scheduled society events
@@ -132,8 +131,10 @@ export class Chupi {
     }
   }
   nextEvent() {
-    const g = this.g; const W = { mother: 3, carowner: 2.2, patrol: 2, terrace: 1.6, dog: 1.6, complaint: 1, rain: 0.8, lift: 1, distraction: 1.5 }; if (g.settings.time === 'night') W.evening = 1.4;
-    if (g.rainTimer > 0) delete W.rain; if (g.liftTimer > 0) delete W.lift; if (g.npcs.gupta.active) delete W.carowner; delete W[this.lastEvent];
+    const g = this.g, M = g.map; const W = M.id === 'society' ? { mother: 3, carowner: 2.2, patrol: 2, terrace: 1.6, dog: 1.6, complaint: 1, rain: 0.9, wind: 0.8, power: 0.5, lift: 1, distraction: 1.5 } : { patrol: 2.2, distraction: 2, rain: 1, wind: 1, power: 0.6 };
+    if (M.id !== 'society') for (const k of M.eventsAllowed) if (ERRANDS[k]) W[k] = 1.8;
+    if (g.settings.time === 'night' && M.id === 'society') W.evening = 1.4; const WX = g.weather; if (WX.tr) delete W.rain; if (WX.tw) delete W.wind; if (!WX.power) delete W.power; if (W.power && g.settings.time !== 'night') W.power *= 0.5;
+    if (g.rainTimer > 0) delete W.rain; if (g.liftTimer > 0) delete W.lift; if (g.npcs.gupta?.active) delete W.carowner; delete W[this.lastEvent];
     const keys = Object.keys(W); let tot = keys.reduce((a, k) => a + W[k], 0), r = Math.random() * tot, pick = keys[0]; for (const k of keys) { r -= W[k]; if (r <= 0) { pick = k; break; } }
     this.lastEvent = pick; if (!g.npcs.trigger(pick)) this.evT = 3;
   }

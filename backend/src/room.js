@@ -2,10 +2,11 @@
 // Clients only ever send *requests*; they never decide what happened.
 import { rectDist } from '../../shared/physics.js';
 import { hidePos, exposureOf, SPEEDS } from '../../shared/hiding.js';
-import { KID_NAMES } from '../../shared/dialogue.js';
+import { KID_NAMES, EXTRA_CLUES } from '../../shared/dialogue.js';
 
-import { MAP, PHYS } from './world.js';
+import { MAP, PHYS, getWorld, MAP_IDS } from './world.js';
 import { Sim } from './npcsim.js';
+import { Weather } from '../../shared/weather.js';
 export { MAP, PHYS };
 const LIFT_STATUS = ['out', 'ok', 'maint'];
 const FAST = !!process.env.CC_FAST;                                            // CC_FAST=1 shortens every phase (used by the self-test)
@@ -13,12 +14,12 @@ const COUNTDOWN = FAST ? 0.4 : 4.2, HIDE_DEFAULT = 30, SEEK_DEFAULT = 180, FINAL
 // Options the HOST can change in the waiting room. Every value is checked here, so a cheating client cannot send anything else.
 export const OPTIONS = {
   maxPlayers: [2, 3, 4, 5, 6, 7, 8, 9, 10], seek: { short: 100, normal: 180, long: 300 }, hide: { short: 20, normal: 30, long: 45 },
-  events: [true, false], difficulty: { easy: { hints: 4, ev: 1.5 }, normal: { hints: 3, ev: 1 }, hard: { hints: 2, ev: 0.75 } },
+  events: [true, false], map: MAP_IDS, difficulty: { easy: { hints: 4, ev: 1.5 }, normal: { hints: 3, ev: 1 }, hard: { hints: 2, ev: 0.75 } },
 };
-export const defaultSettings = () => ({ maxPlayers: 10, seek: 'normal', hide: 'normal', events: true, difficulty: 'normal' });
+export const defaultSettings = () => ({ maxPlayers: 10, seek: 'normal', hide: 'normal', events: true, difficulty: 'normal', map: 'society' });
 const HINT_RADIUS = 15, HINT_CD = 12, MAX_PLAYERS = 10, MIN_PLAYERS = 2, GRACE_MS = 25000;
 export const EMOTES = ['👋', '😂', '🤫', '👍', '🎉', '😮'];
-const CLUE_BY_KIND = { bush: ['rustle', 'rustle', 'step'], tree: ['rustle', 'whistle'], car: ['creak', 'creak', 'tap'], scooter: ['creak', 'object'], wall: ['behindwall', 'step'], pillar: ['behindwall', 'step'], play: ['tap', 'object', 'whistle'], tank: ['object', 'tap'], boxes: ['object', 'step'], stairs: ['step', 'tap'], curtain: ['step', 'whistle'], closet: ['tap', 'behindwall'] };
+const CLUE_BY_KIND = { ...EXTRA_CLUES, bush: ['rustle', 'rustle', 'step'], tree: ['rustle', 'whistle'], car: ['creak', 'creak', 'tap'], scooter: ['creak', 'object'], wall: ['behindwall', 'step'], pillar: ['behindwall', 'step'], play: ['tap', 'object', 'whistle'], tank: ['object', 'tap'], boxes: ['object', 'step'], stairs: ['step', 'tap'], curtain: ['step', 'whistle'], closet: ['tap', 'behindwall'] };
 const CLUE_TEXT = { rustle: 'Rustling leaves…', creak: 'A creaky car door…', step: 'Faint footsteps…', tap: 'A mysterious tapping…', whistle: 'A tiny whistle…', object: 'Something small fell down…', behindwall: 'A sound from behind a wall…' };
 const pick = (a) => a[(Math.random() * a.length) | 0];
 const clampInt = (v, lo, hi, d = 0) => (Number.isFinite(+v) ? Math.max(lo, Math.min(hi, Math.round(+v))) : d);
@@ -88,9 +89,19 @@ export class Room {
   setSettings(p, a) {
     if (p.id !== this.hostId || this.phase !== 'lobby' || !a || typeof a !== 'object') return; const s = this.settings, O = OPTIONS;
     if (O.maxPlayers.includes(a.maxPlayers) && a.maxPlayers >= this.players.size) s.maxPlayers = a.maxPlayers;     // cannot go below the people already here
-    if (O.seek[a.seek]) s.seek = a.seek; if (O.hide[a.hide]) s.hide = a.hide; if (typeof a.events === 'boolean') s.events = a.events; if (O.difficulty[a.difficulty]) s.difficulty = a.difficulty;
+    if (O.seek[a.seek]) s.seek = a.seek; if (O.hide[a.hide]) s.hide = a.hide; if (typeof a.events === 'boolean') s.events = a.events; if (O.map.includes(a.map)) s.map = a.map; if (O.difficulty[a.difficulty]) s.difficulty = a.difficulty;
     this.broadcastLobby();
   }
+  // The previous round's winner may start ONE small event per round (rain, wind, a distraction or a grown-up round). Fair rules: seek phase only, not in the last 20 s.
+  useToken(p, ev) {
+    if (this.phase !== 'seek' || !(p.evToken > 0) || this.tokenUsed) return; if (this.settings.events === false) { this.emitTo(p, 'nev', { t: 'toast', text: 'The host turned events off.', kind: 'warn' }); return; }
+    if (!['rain', 'wind', 'distraction', 'patrol'].includes(ev) || this.phaseT < 20 || this.seekElapsed < 4) { this.emitTo(p, 'nev', { t: 'toast', text: 'Not right now — try again in a moment!', kind: 'warn' }); return; }
+    if (!this.sim.trigger(ev)) { this.emitTo(p, 'nev', { t: 'toast', text: 'That event is already happening!', kind: 'warn' }); return; }
+    p.evToken = 0; this.tokenUsed = true; this.emitTo(p, 'token', { have: 0 });
+    this.emitAll('nev', { t: 'toast', text: `🎟️ ${p.name} used the Event Token: ${({ rain: 'Rain 🌧️', wind: 'Wind 🌬️', distraction: 'Distraction 📣', patrol: 'Grown-up round 🚶' })[ev]}!`, kind: 'info' });
+  }
+  get map() { return getWorld(this.settings.map).map; }
+  get phys() { return getWorld(this.settings.map).phys; }
   get hideTime() { return FAST ? 3 : OPTIONS.hide[this.settings.hide]; }
   get seekTime() { return FAST ? 25 : OPTIONS.seek[this.settings.seek]; }
   get hintStart() { return OPTIONS.difficulty[this.settings.difficulty].hints; }
@@ -100,11 +111,12 @@ export class Room {
     const ps = [...this.players.values()]; if (ps.length < MIN_PLAYERS) return { error: `Need at least ${MIN_PLAYERS} players` };
     if (ps.some((q) => q.id !== this.hostId && !q.ready)) return { error: 'Waiting for everyone to press READY' };
     ps.forEach((q) => { this.resetPlayer(q); q.ready = false; });
-    const least = Math.min(...ps.map((q) => q.finderCount)); const finder = pick(ps.filter((q) => q.finderCount === least)); finder.finderCount++; const sp = MAP.spawn;   // fair rotation: whoever has been Finder least goes first
+    const least = Math.min(...ps.map((q) => q.finderCount)); const finder = pick(ps.filter((q) => q.finderCount === least)); finder.finderCount++; const sp = this.map.spawn;   // fair rotation: whoever has been Finder least goes first
     this.finderId = finder.id;
     ps.forEach((q, i) => { q.role = q.id === finder.id ? 'finder' : 'hider'; const a = (i / ps.length) * Math.PI * 2; q.pos = { x: sp.x + Math.cos(a) * 3.2, y: 0, z: sp.z + Math.sin(a) * 3.2 }; q.yaw = a + Math.PI; if (q.role === 'finder') q.hintsLeft = this.hintStart; });
-    this.lifts = MAP.lifts.map((L, i) => ({ id: L.id, status: LIFT_STATUS[i] })); this.final = false; this.rain = false; this.tailwind = false; this.sim = new Sim(this); this.seekElapsed = 0; this.order = []; this.maxTeam = 1; this.phase = 'countdown'; this.phaseT = COUNTDOWN; this.t = 0;
-    this.emitAll('start', { time: this.time, finderId: finder.id, players: this.roster(), spawn: ps.map((q) => ({ id: q.id, x: q.pos.x, z: q.pos.z, yaw: q.yaw })) });
+    this.tokenUsed = false; ps.forEach((q) => { q.evToken = (this.nextTokens || []).includes(q.id) ? 1 : 0; this.emitTo(q, 'token', { have: q.evToken }); }); this.nextTokens = [];
+    this.lifts = this.map.lifts.map((L, i) => ({ id: L.id, status: LIFT_STATUS[i] })); this.final = false; this.weather = new Weather(); this.tailwind = false; this.sim = new Sim(this); this.seekElapsed = 0; this.order = []; this.maxTeam = 1; this.phase = 'countdown'; this.phaseT = COUNTDOWN; this.t = 0;
+    this.emitAll('start', { mapId: this.settings.map, time: this.time, finderId: finder.id, players: this.roster(), spawn: ps.map((q) => ({ id: q.id, x: q.pos.x, z: q.pos.z, yaw: q.yaw })) });
     return {};
   }
 
@@ -177,10 +189,10 @@ export class Room {
     const mode = SPEEDS[m.mode] ? m.mode : 'walk';
     let max = SPEEDS.sprint; if (now < p.boostUntil) max *= 1.55; if (now < p.slowUntil) max *= 0.6; if (this.tailwind) max *= 1.12;
     const dx = m.x - p.pos.x, dz = m.z - p.pos.z, d = Math.hypot(dx, dz);
-    const bad = d > max * dt * 1.35 + 0.7 || Math.abs(m.x) > 47.5 || Math.abs(m.z) > 47.5 || PHYS.inside(m.x, m.z, Math.min(m.y, 8), 0.0);
+    const bad = d > max * dt * 1.35 + 0.7 || Math.abs(m.x) > 47.5 || Math.abs(m.z) > 47.5 || this.phys.inside(m.x, m.z, Math.min(m.y, 8), 0.0);
     if (bad) { this.fix(p, now); return; }
     // vertical: you can only be at ground height plus a short jump
-    const gy = PHYS.groundY(m.x, m.z, p.pos.y); const y = Math.max(0, Math.min(m.y, gy + 1.7));
+    const gy = this.phys.groundY(m.x, m.z, p.pos.y); const y = Math.max(0, Math.min(m.y, gy + 1.7));
     p.speed = d / dt; p.stats.dist += d; p.pos = { x: m.x, y, z: m.z }; p.yaw = m.yaw; p.mode = mode; p.crouch = !!m.crouch;
   }
   fix(p, now) { if (now - p.lastFixAt < 120) return; p.lastFixAt = now; p.fixSeq++; this.emitTo(p, 'fix', { ...p.pos, yaw: p.yaw, fs: p.fixSeq }); }
@@ -189,18 +201,18 @@ export class Room {
   hide(p, spotId, optId) {
     const now = Date.now();
     if ((this.phase !== 'hide' && this.phase !== 'seek') || p.role !== 'hider' || p.hidden || p.lift || now < p.stunUntil) return this.emitTo(p, 'hide:no', {});
-    const spot = MAP.spotById[spotId]; const opt = spot?.options.find((o) => o.id === optId);
+    const spot = this.map.spotById[spotId]; const opt = spot?.options.find((o) => o.id === optId);
     if (!spot || !opt) return this.emitTo(p, 'hide:no', {});
     const onRoof = p.pos.y > 3; if (spot.level.startsWith('roof') !== onRoof || rectDist(p.pos, spot) > 2.3) return this.emitTo(p, 'hide:no', { why: 'far' });
     for (const q of this.players.values()) if (q.hidden && q.hidden.spot === spot) return this.emitTo(p, 'hide:no', { why: 'taken' });
-    const to = hidePos(spot, opt, p.pos, PHYS); p.hidden = { spot, opt, entry: { ...p.pos }, to, t: 0 };
+    const to = hidePos(spot, opt, p.pos, this.phys); p.hidden = { spot, opt, entry: { ...p.pos }, to, t: 0 };
     const from = { ...p.pos }; p.pos = { ...to }; p.speed = 0;
     this.emitTo(p, 'hide:ok', { spot: spot.id, opt: opt.id, from, to });
   }
   unhide(p) {
     if (!p.hidden) return; const h = p.hidden; p.hidden = null; const ex = { ...h.entry };
-    if (PHYS.inside(ex.x, ex.z, ex.y, 0.2)) { const [fx, fz] = PHYS.nearestFree(h.to.x, h.to.z); ex.x = fx; ex.z = fz; }
-    p.pos = { x: ex.x, y: Math.max(ex.y, PHYS.groundY(ex.x, ex.z, h.entry.y)), z: ex.z }; p.fixSeq++;
+    if (this.phys.inside(ex.x, ex.z, ex.y, 0.2)) { const [fx, fz] = this.phys.nearestFree(h.to.x, h.to.z); ex.x = fx; ex.z = fz; }
+    p.pos = { x: ex.x, y: Math.max(ex.y, this.phys.groundY(ex.x, ex.z, h.entry.y)), z: ex.z }; p.fixSeq++;
     this.emitTo(p, 'unhide:ok', { ...p.pos, fs: p.fixSeq });
   }
   tagTarget(f) {
@@ -217,7 +229,7 @@ export class Room {
     const now = Date.now();
     if (this.phase !== 'seek' || f.role !== 'finder' || f.frozen || now < f.stunUntil || now - f.lastTagAt < 350) return; f.lastTagAt = now; f.tagUntil = now + 550;
     const h = this.tagTarget(f); if (h) { this.catchHider(h, f); return; }
-    let s = null, bd = 2.2; for (const sp of MAP.spots) { if (sp.level.startsWith('roof') !== f.pos.y > 3) continue; const d = rectDist(f.pos, sp); if (d < bd) { bd = d; s = sp; } }
+    let s = null, bd = 2.2; for (const sp of this.map.spots) { if (sp.level.startsWith('roof') !== f.pos.y > 3) continue; const d = rectDist(f.pos, sp); if (d < bd) { bd = d; s = sp; } }
     this.emitTo(f, 'tag:miss', { spot: s ? s.name : null });
   }
   catchHider(h, f) {
@@ -241,13 +253,13 @@ export class Room {
   boost(p) { if (!p.boostReady) return; p.boostReady = false; p.boostUntil = Date.now() + 7000; this.emitTo(p, 'boost:ok', {}); }
   distract(p) {
     if (p.role !== 'hider' || p.distLeft <= 0 || this.phase !== 'seek' && this.phase !== 'hide') return; p.distLeft--;
-    const a = p.yaw; let x = p.pos.x + Math.sin(a) * 9, z = p.pos.z + Math.cos(a) * 9; const q = PHYS.nearestFree(x, z); x = q[0]; z = q[1];
+    const a = p.yaw; let x = p.pos.x + Math.sin(a) * 9, z = p.pos.z + Math.cos(a) * 9; const q = this.phys.nearestFree(x, z); x = q[0]; z = q[1];
     this.emitTo(p, 'distract:ok', { x, z, left: p.distLeft });
     for (const f of this.players.values()) if (f.role === 'finder') this.emitTo(f, 'noise', { x, y: 1, z, r: 16, kind: 'distract' });
   }
   lift(p, blockId, dir) {
     const now = Date.now(); if (!['up', 'down'].includes(dir) || p.hidden || p.lift || (this.phase !== 'hide' && this.phase !== 'seek')) return;
-    const b = MAP.blocks.find((bl) => bl.id === blockId); if (!b) return; const L = b.liftObj; const st = this.lifts.find((l) => l.id === L.id)?.status;
+    const b = this.map.blocks.find((bl) => bl.id === blockId); if (!b) return; const L = b.liftObj; const st = this.lifts.find((l) => l.id === L.id)?.status;
     const roof = p.pos.y > 3;
     if (dir === 'up' && !roof && Math.hypot(p.pos.x - L.x, p.pos.z - (b.z1 + 1.6)) < 2.1) { /* ok */ }
     else if (dir === 'down' && roof) { const sr = b.stairRoom; if (!(p.pos.x > b.x0 && p.pos.x < b.x1 && Math.hypot(p.pos.x - sr.x, p.pos.z - (sr.z + sr.d / 2 + 1.1)) < 2.1)) return; }
@@ -290,6 +302,9 @@ export class Room {
     const hs = [...this.players.values()].filter((p) => p.role === 'hider'); const hidersWin = reason === 'time' && hs.length > 0; const total = Math.round(this.seekElapsed);
     hs.forEach((h) => { h.survived = this.seekElapsed; });
     const players = [...this.players.values()].map((p) => ({ id: p.id, name: p.name, profile: p.profile, role: p.role, caught: p.caught, survived: Math.round(p.survived || (p.id === this.finderId ? 0 : this.seekElapsed)), tags: p.stats.caught, dist: Math.round(p.stats.dist), bestHide: Math.round(p.stats.bestHide), original: p.id === this.finderId }));
+    // EVENT TOKEN for the next round: the surviving Hiders if the Hiders won, otherwise the Finder who caught the most
+    const fin = [...this.players.values()].filter((p) => p.stats.caught > 0).sort((a, b) => b.stats.caught - a.stats.caught)[0];
+    this.nextTokens = hidersWin ? hs.map((h) => h.id) : fin ? [fin.id] : [];
     this.emitAll('over', { reason, hidersWin, total, players, order: this.order, maxTeam: this.maxTeam, finderId: this.finderId });
   }
   toLobby() { this.phase = 'lobby'; this.sim = null; for (const p of [...this.players.values()]) { if (!p.connected) { this.removePlayer(p); continue; } this.resetPlayer(p); p.ready = false; } if (this.players.size) this.broadcastLobby(); }
