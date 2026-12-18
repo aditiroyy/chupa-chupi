@@ -1,6 +1,8 @@
 // CHUPA CHUPI — game core: scene, player, roles, hiding, catching, team expansion, timer.
 import * as THREE from 'three';
 import { Weather } from '../../../shared/weather.js';
+import { LEVELS } from '../../../shared/levels.js';
+import { Coach } from './coach.js';
 import { EVENTS } from '../../../shared/dialogue.js';
 import { buildMap, surfaceAt, indoorAt, zoneAt, STEP, PLAYER_R, ROOF_Y, HALF } from '../../../shared/map.js';
 import { BOT_NAMES, COMMENTARY } from '../../../shared/dialogue.js';
@@ -8,7 +10,7 @@ import { World } from './world.js';
 import { Physics, rectDist } from './physics.js';
 import { PERSONAS, PERSONA_KEYS, DIFFICULTY } from './bots.js';
 import { hidePos as hidePosShared } from '../../../shared/hiding.js';
-import { kidFromProfile, animate, makeLabel, makeRing, SKINS, HAIRS, OUTFITS } from './characters.js';
+import { kidFromProfile, animate, makeLabel, makeFinderMark, makeRing, SKINS, HAIRS, OUTFITS } from './characters.js';
 import { audio } from './audio.js';
 import { Bots } from './bots.js';
 import { NpcManager } from './npcs.js';
@@ -42,7 +44,7 @@ export class Game {
     this.entities = []; this.me = null; this.mode = 'menu'; this.phase = 'idle';
     this.cam = { yaw: Math.PI, pitch: 0.38, dist: 7.5 }; this.lookPend = { x: 0, y: 0 }; this.camCfg = { sens: 1, inv: false }; this.baseFov = 60; this.fovK = 0; this.paused = false; this.gfx = 'high'; this.camLook = new THREE.Vector3();
     this.particles = []; this.noiseEvents = []; this.clock = new THREE.Clock(); this.time = 0;
-    this.input = null; this.settings = { time: 'day' };
+    this.input = null; this.settings = { time: 'day' }; this.coach = new Coach(); this.coachAdj = 0; this._warned = {};
     this.attract = { a: 0 }; this.previewActor = null; this.cutscene = null;
     this.spotMarkers = this.buildSpotMarkers();
     this.tipSpot = null; this.tipT = 0;
@@ -118,7 +120,8 @@ export class Game {
   }
   poke() { this.previewJump = 0.6; }
 
-  startMatch({ profile, name, time, bots = 5, forceRole = null, difficulty = 'normal', role = 'mixed', map = 'society' }) {
+  startMatch({ profile, name, time, bots = 5, forceRole = null, difficulty = 'normal', role = 'mixed', map = 'society', coach = true }) {
+    this.coach.on = coach !== false;
     this.setMap(map);
     this.difficulty = DIFFICULTY[difficulty] ? difficulty : 'normal'; if (role === 'hider' || role === 'finder') forceRole = role;
     this.net = null; delete document.body.dataset.online; this.settings.events = true;
@@ -143,6 +146,7 @@ export class Game {
     cnt[finderIdx]++;
     this.entities.forEach((e, i) => { e.role = i === finderIdx ? 'finder' : 'hider'; e.team = e.role; });
     this.originalFinder = this.entities[finderIdx];
+    this.coachAdj = this.coach.adj; this.humanFinder = this.entities[finderIdx] === this.me; this._warned = {}; this.lastHideKind = null;
     // spawn in a happy circle at the courtyard
     const sp = this.map.spawn;
     this.entities.forEach((e, i) => { const a = (i / this.entities.length) * Math.PI * 2; e.pos.set(sp.x + Math.cos(a) * 3.2, 0, sp.z + Math.sin(a) * 3.2); e.yaw = a + Math.PI; e.avatar.root.rotation.y = 0; this.syncEntity(e, 0); });
@@ -151,7 +155,8 @@ export class Game {
     this.resetWeather(); let tk = 0; try { tk = localStorage.getItem('cc_token') === '1' ? 1 : 0; localStorage.setItem('cc_token', '0'); } catch (e) { /* private mode */ } this.evToken = tk; this.hud.setToken(tk);
     this.map.lifts.forEach((L, i) => { L.status = ['out', 'ok', 'maint'][i]; this.world.updateLiftVisual(L); });
     this.finalTriggered = false; this.finalBoostLeft = 0;
-    this.me.hintsLeft = 3; this.me.tipsLeft = 2; this.me.distLeft = 2; this.me.hintCd = 0; this.me.boostReady = false;
+    this.me.hintsLeft = (LEVELS[this.difficulty] || LEVELS.normal).hints; this.me.tipsLeft = 2; this.me.distLeft = 2; this.me.hintCd = 0; this.me.boostReady = false;
+    this.startCoach();
     this.hud.showGame(true); this.hud.setRoleBadge(this.me.role); this.refreshTeams();
     this.setPhase('countdown'); this.phaseT = 4.2; this.lastCount = 99;
     this.hud.banner(this.me.role === 'finder' ? 'YOU ARE THE FINDER!' : 'YOU ARE A HIDER!', this.me.role === 'finder' ? 'Count to 30 while everyone hides, then find them all!' : `${this.originalFinder.name} is the Finder. Run and hide!`, this.me.role === 'finder' ? '#ff7a00' : '#16c172', 3600);
@@ -200,7 +205,7 @@ export class Game {
     const n = e.net, k = Math.min(1, dt * 12);
     if (n.inSnap) { e.pos.x += (n.tx - e.pos.x) * k; e.pos.y += (n.ty - e.pos.y) * k; e.pos.z += (n.tz - e.pos.z) * k; let d = n.tyaw - e.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); e.yaw += d * Math.min(1, dt * 14); }
     e.speed = n.inSnap ? n.speed : 0; e.mode = n.mode; e.pose = e.hidden ? e.hidden.opt.pose : n.pose; e.noiseR = 0;
-    if (e.mode !== 'sneak' && n.inSnap && e.speed > 3 && this.me && this.me.pos.distanceTo(e.pos) < 14 && (e.stepT = (e.stepT || 0) - dt) <= 0) { e.stepT = 0.5; if (e.mode === 'run' || e.mode === 'sprint') this.footstep(e); }
+    if (e.mode !== 'sneak' && n.inSnap && e.speed > 3 && this.me && this.me.pos.distanceTo(e.pos) < 14 && (e.stepT = (e.stepT || 0) - dt) <= 0) { e.stepT = 0.5; if (e.mode === 'run' || e.mode === 'sprint' || e.role === 'finder') this.footstep(e); }
     this.syncEntity(e, dt);
   }
   sendInput(dt) {
@@ -296,6 +301,9 @@ export class Game {
     const live = this.phase === 'hide' || this.phase === 'seek';
     // input -> me
     this.handleInput(dt, live);
+    if (live && me.role === 'hider') this.tickDanger(dt);
+    if (live && !this.net) this.tickChallenge(dt);
+    this.timerWatch(dt); this.updateFinderPointer();
     // bots & npcs & ai director
     if (live && !this.net) { this.bots.update(dt); this.npcs.update(dt); this.chupi.update(dt); this.updateCatching(dt); }
     else if (this.net) { this.npcs.updateOnline(dt); this.chupi.sayCd -= dt; if (me.hintCd > 0) me.hintCd -= dt; if (live) this.sendInput(dt); }
@@ -309,14 +317,14 @@ export class Game {
   }
 
   beginHide() {
-    this.setPhase('hide'); this.phaseT = HIDE_TIME; this.hideTotal = HIDE_TIME;
+    this.setPhase('hide'); this.phaseT = HIDE_TIME; this.hideTotal = HIDE_TIME; audio.setMusic('hide');
     this.hud.banner(this.me.role === 'finder' ? 'COUNTING...' : 'HIDE NOW!', this.me.role === 'finder' ? 'Eyes closed! Everyone is hiding.' : 'Find a hiding place before time runs out!', '#00b4d8', 2200);
     this.chupi.say(this.pick(COMMENTARY.start));
     this.entities.forEach((e) => { if (e.role === 'finder') e.frozen = true; });
     this.seekElapsed = 0; this.lastCatchAt = 0;
   }
   beginSeek() {
-    this.setPhase('seek'); this.phaseT = SEEK_TIME; this.seekTotal = SEEK_TIME; this.seekElapsed = 0; this.lastCatchAt = 0;
+    this.setPhase('seek'); this.phaseT = SEEK_TIME; this.seekTotal = SEEK_TIME; this.seekElapsed = 0; this.lastCatchAt = 0; this._warned = {}; audio.setMusic(this.settings.time === 'night' ? 'night' : 'day');
     this.entities.forEach((e) => { e.frozen = false; });
     this.hud.counting(null);
     this.hud.banner(this.me.role === 'finder' ? 'READY OR NOT, HERE YOU COME!' : 'THE FINDER IS COMING!', this.me.role === 'finder' ? 'Find everyone! Use CHUPI hints!' : 'Stay hidden. Be quiet!', '#ff7a00', 2600);
@@ -330,8 +338,9 @@ export class Game {
   handleInput(dt, live) {
     const me = this.me, inp = this.input; if (!inp) return;
     // camera look
-    const look = inp.consumeLook(), cc = this.camCfg; const P = this.lookPend; P.x += look.x * 0.0052 * cc.sens; P.y += look.y * 0.0042 * cc.sens * (cc.inv ? -1 : 1);
-    const kk = 1 - Math.exp(-Math.min(dt, 0.05) * 26), ax = P.x * kk, ay = P.y * kk; P.x -= ax; P.y -= ay;      // rotation is eased out, never lost or snapped
+    const look = inp.consumeLook(), cc = this.camCfg; if (inp.rot) look.x += inp.rot * Math.min(dt, 0.05) * 2.2 / 0.0052 / Math.max(0.2, cc.sens); const P = this.lookPend; P.x += look.x * 0.0052 * cc.sens; P.y += look.y * 0.0042 * cc.sens * (cc.inv ? -1 : 1);
+    if (inp.drag) { inp.glide.x = inp.glide.y = 0; } else if (inp.glide.x || inp.glide.y) { const g2 = inp.glide, dd = Math.min(dt, 0.05); P.x += g2.x * dd * 0.0052 * cc.sens; P.y += g2.y * dd * 0.0042 * cc.sens * (cc.inv ? -1 : 1); const f = Math.exp(-dd * 4.2); g2.x *= f; g2.y *= f; if (Math.hypot(g2.x, g2.y) < 10) g2.x = g2.y = 0; }   // after you let go the view keeps gliding a little, then settles
+    const kk = 1 - Math.exp(-Math.min(dt, 0.05) * 17), ax = P.x * kk, ay = P.y * kk; P.x -= ax; P.y -= ay;      // rotation is eased out, never lost or snapped
     this.cam.yaw -= ax; this.cam.pitch = Math.max(0.02, Math.min(1.2, this.cam.pitch + ay));
     if (!live || me.frozen || me.stun > 0 || me.lift) { me.moveIntent = null; inp.consumeActions(); return; }
     const acts = inp.consumeActions();
@@ -379,7 +388,7 @@ export class Game {
       if (!mi && e.human && !frozen && (e.vx || e.vz)) mi = { x: 0, z: 0, mag: 0, decel: true };
       let speed = 0;
       if (mi) {
-        let sp = SPEEDS[e.mode] || SPEEDS.walk; if (e.boost > 0) sp *= 1.55; if (e.slow > 0) sp *= 0.55; if (!e.human) sp *= e.botSpeedMul || 1;
+        let sp = SPEEDS[e.mode] || SPEEDS.walk; if (e.human && e.role === 'finder' && !this.net) sp *= this.humanFinderMul('speed'); if (e.boost > 0) sp *= 1.55; if (e.slow > 0) sp *= 0.55; if (!e.human) sp *= e.botSpeedMul || 1;
         if (e.hasTailwind) sp *= 1.12;
         let vx = mi.x * sp * (mi.mag ?? 1), vz = mi.z * sp * (mi.mag ?? 1);
         if (e.human) { const rate = mi.decel ? 20 : 15, k = 1 - Math.exp(-dt * rate); e.vx = (e.vx || 0) + (vx - (e.vx || 0)) * k; e.vz = (e.vz || 0) + (vz - (e.vz || 0)) * k; if (Math.hypot(e.vx, e.vz) < 0.08 && mi.decel) e.vx = e.vz = 0; vx = e.vx; vz = e.vz; }   // natural start/stop
@@ -389,7 +398,7 @@ export class Game {
         const ty = mi.decel ? e.yaw : Math.atan2(mi.x, mi.z); let d = ty - e.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); e.yaw += d * Math.min(1, dt * 14);
         e.noiseR = speed > 0.6 ? (NOISE[e.mode] || 6) * this.weather.noiseMul : 0;
         // footsteps: others hear them spatially
-        e.stepT = (e.stepT || 0) - dt * Math.min(1.6, speed / 3.6); if (e.stepT <= 0) { e.stepT = 0.5; if (e.human) this.footstep(e, true); else if (this.me && this.me.pos.distanceTo(e.pos) < 14 && (e.mode === 'run' || e.mode === 'sprint')) this.footstep(e); }
+        e.stepT = (e.stepT || 0) - dt * Math.min(1.6, speed / 3.6); if (e.stepT <= 0) { e.stepT = 0.5; if (e.human) this.footstep(e, true); else if (this.me && this.me.pos.distanceTo(e.pos) < 14 && (e.mode === 'run' || e.mode === 'sprint' || e.role === 'finder')) this.footstep(e); }
       } else e.noiseR = 0;
       e.speed = speed;
       // vertical
@@ -408,13 +417,16 @@ export class Game {
     animate(e.avatar, dt || 0.016, { speed: e.speed, pose: e.pose, t: this.time, sneak: e.mode === 'sneak' });
     e.ring.material.color.set(e.role === 'finder' ? '#ff8a1f' : '#3ddc84'); e.ring.visible = !e.hidden;
     // label colour tracks team
+    if (e.role === 'finder' && !e.finderMark) { e.finderMark = makeFinderMark(); e.root.add(e.finderMark); }
+    if (e.role !== 'finder' && e.finderMark) { e.root.remove(e.finderMark); e.finderMark = null; }
+    if (e.finderMark) { const k = this.time; e.finderMark.rotation.y = k * 2.6; e.finderMark.position.y = e.avatar.height + 1.1 + Math.sin(k * 4) * 0.13; }
     if (e.labelRole !== e.role) { e.labelRole = e.role; e.root.remove(e.label); e.label = makeLabel(e.role === 'finder' ? '🔶 ' + e.name : e.name, e.role === 'finder' ? '#ffb347' : '#ffffff'); e.label.position.y = e.avatar.height + 0.55; e.root.add(e.label); }
   }
 
   updateVisibility() {
     const me = this.me; if (!me) return;
     for (const e of this.entities) {
-      if (e === me) { e.root.visible = true; e.label.visible = false; continue; }
+      if (e === me) { e.root.visible = true; e.label.visible = false; if (e.finderMark) e.finderMark.visible = false; continue; }
       const d = Math.hypot(e.pos.x - me.pos.x, e.pos.z - me.pos.z);
       let vis = true; if (e.net && !e.net.inSnap) { e.root.visible = false; e.label.visible = false; continue; }
       if (e.hidden) {
@@ -424,6 +436,7 @@ export class Game {
       }
       e.root.visible = vis;
       e.label.visible = vis && (e.role === 'finder' ? true : (me.role === 'finder' && d < 16)) && !e.hidden;
+      if (e.finderMark) e.finderMark.visible = vis && !e.hidden;
     }
   }
 
@@ -445,6 +458,7 @@ export class Game {
     e.hidden = { spot, opt, from: e.pos.clone(), to, entry: e.pos.clone(), t: 0, moveT: 0 };
     e.lastSpot = spot; e.stats.switches++;
     const dx = spot.x - e.pos.x, dz = spot.z - e.pos.z; if (opt.type !== 'fixed') e.yaw = Math.atan2(dx, dz);
+    if (e.human) { this.lastHideKind = spot.kind; this.challengeEvent('hide', spot); }
     if (e.human) { audio.sfx('hide'); if (opt.sfx) audio.sfx(opt.sfx, { x: to.x, y: 1, z: to.z }); this.hud.setPrompt(null); this.hud.toast(`🤫 ${opt.label.replace('Hide ', 'Hiding ')}`, 'info'); }
     if (spot.zone) { const zn = this.map.zones.find((z) => z.id === spot.zone); if (zn && zn.risk !== 'medium' && e.human) this.hud.toast('⚠️ Risky spot! Grown-ups may notice.', 'warn'); }
     this.chupi.onHide(e);
@@ -516,7 +530,7 @@ export class Game {
       if (Math.abs(h.pos.y - f.pos.y) > 2.5 || h.lift) continue;
       const d = Math.hypot(h.pos.x - f.pos.x, h.pos.z - f.pos.z);
       const exposure = h.hidden ? Math.max(0, Math.min(1, (h.hidden.t - 10) / 20)) : 0;
-      const reach = h.hidden ? (h.hidden.opt.pose === 'lie' ? 1.5 : 1.8) + exposure * 0.8 : 2.4;
+      const reach = (h.hidden ? (h.hidden.opt.pose === 'lie' ? 1.5 : 1.8) + exposure * 0.8 : 2.4) * (f.human && !this.net ? this.humanFinderMul('reach') : 1);
       if (d < reach && d < bd) { bd = d; best = h; }
     }
     return best;
@@ -537,6 +551,8 @@ export class Game {
     this.lastCatchAt = this.seekElapsed; this.matchStats.caughtOrder.push({ h: h.name, by: f.name, t: this.seekElapsed }); this.matchStats.maxTeam = Math.max(this.matchStats.maxTeam, this.finders().length);
     this.burst(h.pos.clone().add(new THREE.Vector3(0, 1, 0)), '#ffd23f', 22);
     audio.sfx('tag', { x: h.pos.x, y: 1, z: h.pos.z });
+    audio.sfx(h.human ? 'caughtyou' : f.human ? 'gotcha' : 'alert'); if (h.human || f.human) navigator.vibrate?.([40, 30, 60]);
+    if (f.human) this.challengeEvent('catch', f);                 // everybody hears a different alert depending on who was caught
     this.hud.toast(`🎉 ${h.name} has been caught by ${f.name}!`, 'catch');
     this.refreshTeams();
     if (h.human) { this.hud.banner('YOU ARE CAUGHT! 😆', 'You joined the Finder team! Help find the rest!', '#ff7a00', 3200); this.hud.setRoleBadge('finder'); this.hud.coach('finder'); h.hintsLeft = 2; h.hintCd = 0; }
@@ -564,7 +580,7 @@ export class Game {
     survivors.forEach((h) => { h.survived = this.seekElapsed; });
     const hidersWin = reason === 'time' && survivors.length > 0;
     this.matchStats.winner = hidersWin ? 'hiders' : 'finders';
-    audio.setMusic('off'); this.hud.vignette(null); this.hud.counting(null);
+    audio.setMusic('off'); this.hud.vignette(null); this.hud.counting(null); this.hud.setChallenge(null); this.hud.setPtr(null); this.recordCoach();
     const iWon = hidersWin ? me.role === 'hider' : me.role === 'finder';
     // EVENT TOKEN for the next match: surviving Hiders if the Hiders won, otherwise the Finder who caught the most (same rule as online)
     if (!this.net) { const top = Math.max(...this.entities.map((e) => e.stats.caught || 0)); const earned = hidersWin ? me.role === 'hider' && !me.caught : (me.stats.caught || 0) > 0 && (me.stats.caught || 0) >= top; try { localStorage.setItem('cc_token', earned ? '1' : '0'); } catch (e) { /* private mode */ } }
@@ -668,7 +684,7 @@ export class Game {
     this.hud.setRisk(me.hidden && false ? null : zn);
     const it = me.role === 'hider' || me.role === 'finder' ? this.currentInteractions(me) : null;
     this.hud.setPrompt(it, me);
-    if (me.hidden) { const t = me.hidden.t; this.hud.setHidden({ t, meter: Math.max(0, Math.min(1, (t - 10) / 20)), label: me.hidden.opt.label }); } else this.hud.setHidden(null);
+    if (me.hidden) { const t = me.hidden.t; this.hud.setHidden({ t, meter: Math.max(0, Math.min(1, (t - 10) / 20)), label: me.hidden.opt.label, breath: me.breathInfo }); } else this.hud.setHidden(null);
     const label = this.phase === 'hide' ? 'HIDE TIME' : this.phase === 'seek' ? (this.finalMode ? 'FINAL!' : 'SEEK TIME') : '';
     this.hud.setTimer(label, Math.max(0, this.phaseT), this.phase, this.phase === 'hide' ? this.hideTotal : this.seekTotal);
     this.hud.setAbilities({ role: me.role, hints: me.hintsLeft, hintCd: Math.max(0, me.hintCd), tips: me.tipsLeft, dist: me.distLeft, boost: me.boostReady, phase: this.phase, mode: me.mode, crouch: me.crouch, frozen: me.frozen });
@@ -690,9 +706,81 @@ export class Game {
   }
   get rainOn() { return this.weather.raining; }
   // footstep sound that matches the ground (grass, tile, wood, concrete...) and puddles
+  // A Hider's heartbeat speeds up as the Finder gets close; hiding kids can HOLD THEIR BREATH (V / button) to stay extra hidden for a few seconds.
+  tickDanger(dt) {
+    const me = this.me; let near = 99; for (const f of this.finders()) { if (f === me || Math.abs(f.pos.y - me.pos.y) > 3) continue; near = Math.min(near, Math.hypot(f.pos.x - me.pos.x, f.pos.z - me.pos.z)); }
+    if (this.phase === 'seek' && near < 14) { this.heartT = (this.heartT ?? 0) - dt; if (this.heartT <= 0) { this.heartT = 0.32 + 0.75 * (near / 14); audio.sfx('heart'); } }
+    const h = me.hidden;
+    if (!h || this.net) { me.breathInfo = null; return; }
+    if (h.air === undefined) { h.air = 1; h.lock = 0; h.holding = false; }
+    const want = this.input.holdingBreath() && h.lock <= 0 && h.air > 0;
+    if (want) { h.air = Math.max(0, h.air - dt / 3.2); if (!h.holding) audio.sfx('inhale'); h.holding = true; if (h.air === 0) { h.holding = false; h.lock = 2; audio.sfx('gasp'); this.hud.toast('😮‍💨 Phew! Out of breath — wait a moment', 'info'); } }
+    else { if (h.holding) h.holding = false; h.lock = Math.max(0, h.lock - dt); h.air = Math.min(1, h.air + dt / 6); }
+    me.breathInfo = { air: h.air, holding: h.holding, danger: this.phase === 'seek' && near < 10 };
+  }
+  // ---------------------------------------------------------------- levels + Smart Coach (rule-based AI, runs on this device)
+  humanFinderMul(what) {
+    const L = LEVELS[this.difficulty] || LEVELS.normal, base = what === 'speed' ? L.speed : L.reach, a = this.coach.adj;
+    return Math.max(0.75, Math.min(1.35, base * (1 - a * 0.5)));
+  }
+  startCoach() {
+    const c = this.coach, me = this.me; if (this.net) return; const L = LEVELS[this.difficulty] || LEVELS.normal;
+    const kinds = [...new Set(this.map.spots.map((s) => s.kind))].filter((k) => k !== 'center').slice(0, 14);
+    const role = this.humanFinder ? 'finder' : 'hider'; const ch = c.make(role, kinds, this.seekTotal || 180);
+    this.hud.setChallenge({ ...ch, stars: c.d.stars });
+    const note = c.note(role); this.hud.toast(`${L.emoji} Level: ${L.name} — ${L.blurb}`, 'info'); if (note) setTimeout(() => this.hud.toast(`🤖 Smart Coach: ${note}`, 'info'), 1600);
+  }
+  challengeEvent(type, x) {
+    const c = this.coach.ch; if (!c || c.done || c.failed) return;
+    if (type === 'hide' && c.type === 'kind' && x.kind === c.kind) this.challengeDone();
+    if (type === 'catch' && this.humanFinder) {
+      const me = this.me;
+      if (c.type === 'fast') { if (this.seekElapsed <= c.target) this.challengeDone(); else c.failed = true; }
+      if (c.type === 'catch') { c.prog = me.stats.caught; if (c.prog >= c.target && this.seekElapsed <= c.limit) this.challengeDone(); }
+    }
+  }
+  challengeDone() {
+    const c = this.coach.ch; if (!c || c.done) return; c.done = true; const n = this.coach.star();
+    this.hud.banner('CHALLENGE DONE! ⭐', c.text, '#ffb703', 2200); audio.sfx('chime'); audio.sfx('win'); this.hud.setChallenge({ ...c, stars: n });
+  }
+  tickChallenge(dt) {
+    const c = this.coach.ch, me = this.me; if (!c || c.done || c.failed) return; this._chT = (this._chT || 0) - dt;
+    if (this.phase === 'seek') {
+      if (c.type === 'survive' && me.role === 'hider') { c.prog = this.seekElapsed; if (c.prog >= c.target) return this.challengeDone(); }
+      if (c.type === 'survive' && me.role !== 'hider') c.failed = true;
+      if (c.type === 'breath' && me.breathInfo?.holding && me.breathInfo.danger) { c.prog += dt; if (c.prog >= c.target) return this.challengeDone(); }
+      if (c.type === 'fast' && this.seekElapsed > c.target) c.failed = true;
+      if (c.type === 'catch' && this.seekElapsed > c.limit) c.failed = true;
+    }
+    if (this._chT <= 0) { this._chT = 0.3; this.hud.setChallenge({ ...c, stars: this.coach.d.stars }); }
+  }
+  recordCoach() {
+    if (this.net || !this.me) return; const me = this.me, T = Math.max(1, this.seekTotal || 180); let role, p, secs;
+    if (this.humanFinder) { role = 'finder'; p = Math.min(1, (me.stats.caught || 0) / Math.max(1, this.entities.length - 1)); secs = this.seekElapsed; }
+    else { role = 'hider'; secs = me.caught ? me.survived : this.seekElapsed; p = Math.min(1, secs / T); }
+    this.coach.record({ role, p, secs: Math.round(secs), level: this.difficulty, kind: role === 'hider' ? this.lastHideKind : null });
+  }
+  // timer helper: spoken/visible time warnings, ticking in the last 10 s
+  timerWatch() {
+    if (this.phase !== 'seek') return; const left = this.phaseT;
+    for (const m of [60, 30, 10]) if (left <= m && left > m - 3 && !this._warned[m]) { this._warned[m] = 1; const n = this.hiders().length; this.hud.toast(`⏰ ${m} seconds left!`, 'warn'); this.chupi.say(this.me.role === 'finder' ? `${m} seconds left! ${n} kid${n === 1 ? '' : 's'} still hiding. Hurry!` : `${m} seconds left! ${n === 1 ? 'You are the last one!' : n + ' kids are still free.'} Hold on!`); audio.sfx('warn'); }
+    const s = Math.ceil(left); if (s <= 10 && s > 0 && s !== this._lastSec) { this._lastSec = s; audio.sfx('tick'); }
+  }
+  // an arrow on the screen edge pointing to the Finder (with distance) when they are out of view
+  updateFinderPointer() {
+    const me = this.me; if (!me || (this.phase !== 'seek' && this.phase !== 'hide') || me.role === 'finder') return this.hud.setPtr(null);
+    let best = null, bd = 1e9; for (const f of this.finders()) { const d = Math.hypot(f.pos.x - me.pos.x, f.pos.z - me.pos.z); if (d < bd) { bd = d; best = f; } }
+    if (!best) return this.hud.setPtr(null);
+    const v = new THREE.Vector3(best.pos.x, best.pos.y + (best.avatar.height || 1.3) + 0.6, best.pos.z).project(this.camera);
+    if (v.z < 1 && Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.85 && bd < 45) return this.hud.setPtr(null);
+    let x = v.x, y = v.y; if (v.z > 1) { x = -x; y = -y; } const m = Math.max(Math.abs(x), Math.abs(y)) || 1; x = (x / m) * 0.86; y = (y / m) * 0.8;
+    this.hud.setPtr({ x: (x * 0.5 + 0.5) * 100, y: (1 - (y * 0.5 + 0.5)) * 100, rot: Math.atan2(x, y), text: `${best.name.replace(/^🔶 /, '')} · ${Math.round(bd)} m` });
+  }
   footstep(e, own = false) {
     const p = e.pos, sf = surfaceAt(this.map, p.x, p.z), wet = this.weather.wet > 0.25; const pud = this.weather.wet > 0.35 && this.world.puddles?.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < q.r + 0.3);
-    audio.footstep(sf, own ? null : { x: p.x, y: 0.3, z: p.z }, { soft: e.mode === 'sneak', wet, puddle: pud });
+    audio.footstep(sf, own ? null : { x: p.x, y: 0.3, z: p.z }, { soft: e.mode === 'sneak', wet, puddle: pud, run: e.mode === 'run', sprint: e.mode === 'sprint' });
+    if (own && e.mode === 'sprint') { e.sprintT = (e.sprintT || 0) + 0.5; if (e.sprintT > 6) { e.sprintT = 0; audio.sfx('pant'); } } else if (own) e.sprintT = Math.max(0, (e.sprintT || 0) - 0.25);
+    if (e.role === 'finder' && !own) audio.sfx('jingle', { x: p.x, y: 1, z: p.z });      // the Finder wears jingle bells: you can hear them coming
   }
   resetWeather() { this.weather.reset(); this.world.setWeather(this.weather); this.world.setPowerCut(false); audio.setWeather(this.weather); }
   // SOLO: start a weather event (online, the server does this and tells everyone)

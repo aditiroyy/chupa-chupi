@@ -246,3 +246,23 @@ body.lefty .joy-zone { left: auto; right: 0; } body.lefty .joystick { left: auto
 .token-menu button { font: inherit; font-size: 15px; font-weight: 700; padding: 8px 12px; border-radius: 14px; border: 3px solid #d8b4fe; background: #f5eaff; color: #4c1d95; cursor: pointer; }
 .token-menu button.x { background: #eee; border-color: #ccc; color: #555; }
 #act-token { animation: pulse 1.2s infinite; }
+
+.meter.air{margin-top:4px;height:8px}.meter.air i{background:linear-gradient(90deg,#4cc3ff,#9be7ff)}#act-breath.on{filter:brightness(1.3);transform:scale(.96)}
+
+/* ---- levels, timer, Finder pointer, challenge, sprint lock, rotate buttons ---- */
+.timer { min-width: 150px; } .timer b { font-size: clamp(40px, 6.5vw, 58px); } .timer span { font-size: 13px; }
+.timer.warn b { color: #f97316; animation: beat 1s infinite; } .timer.warn i { background: #f97316; }
+.finder-ptr { position: absolute; transform: translate(-50%, -50%); pointer-events: none; text-align: center; z-index: 6; display: flex; flex-direction: column; align-items: center; }
+.finder-ptr b { font-size: 34px; color: #ff8a1f; text-shadow: 0 0 0 #fff, 2px 2px 0 #fff, -2px -2px 0 #fff, 2px -2px 0 #fff, -2px 2px 0 #fff, 0 3px 8px rgba(0,0,0,.4); display: block; line-height: 1; }
+.finder-ptr span { font-size: 12px; font-weight: 800; background: #ff8a1f; color: #fff; border-radius: 10px; padding: 2px 8px; margin-top: 2px; white-space: nowrap; }
+.challenge { position: absolute; left: 50%; top: calc(164px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); display: flex; gap: 8px; align-items: center; background: rgba(255,255,255,.94); border-radius: 16px; padding: 6px 12px; box-shadow: 0 4px 0 rgba(0,0,0,.2); font-weight: 700; font-size: 13px; max-width: min(88vw, 360px); pointer-events: none; overflow: hidden; z-index: 5; }
+.challenge small { display: block; font-size: 10px; opacity: .6; letter-spacing: .5px; } .challenge i { position: absolute; left: 0; bottom: 0; height: 4px; background: #ffb703; width: 0; transition: width .3s; }
+.challenge.done { background: #fff3c4; } .challenge.done i { background: #16c172; } .challenge.failed { opacity: .55; }
+.joystick.sprint .base { border-color: #ffb703; box-shadow: 0 0 18px 4px rgba(255,183,3,.7); } .joystick.sprint .base::before { content: '»»'; position: absolute; top: -26px; left: 50%; transform: translateX(-50%) rotate(-90deg); font-size: 26px; font-weight: 900; color: #ffb703; text-shadow: 0 2px 4px rgba(0,0,0,.5); }
+.act.rot { display: none; width: 52px; height: 52px; min-width: 0; }
+@media (pointer: coarse) { .act.rot { display: flex; position: fixed; bottom: calc(150px + var(--safe-b, 0px)); } #act-rotl { right: 150px; } #act-rotr { right: 90px; } .act.rot span { font-size: 26px; } .act.rot.on { filter: brightness(1.25); } }
+#seg-diff { display: flex; flex-wrap: wrap; } #seg-diff button { flex: 1 1 30%; line-height: 1.15; padding: 8px 6px; } #seg-diff button small { display: block; font-size: 10px; font-weight: 600; opacity: .75; }
+.optrow label.smartcoach { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-weight: 700; font-size: 14px; }
+.coachrow { width: 100%; } .optrow label.smartcoach { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: 16px; padding: 8px 12px; box-shadow: 0 3px 0 rgba(0,0,0,.15); width: 100%; box-sizing: border-box; } .optrow label.smartcoach span { font-weight: 800; font-size: 14px; } .optrow label.smartcoach small { display: block; font-weight: 600; opacity: .65; font-size: 11px; } .optrow label.smartcoach input { width: 22px; height: 22px; flex: none; }
+
+@media (max-height: 460px) { .challenge { top: auto; bottom: calc(8px + var(--safe-b, 0px)); } .timer b { font-size: 36px; } }

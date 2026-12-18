@@ -56,8 +56,22 @@ Pick the map on the map screen (solo) or in the waiting room (host, online). Eve
 - Ambience is made live from noise and tones (no recordings): society traffic hum, birds by day and crickets at night; warehouse machine hum, distant clangs and forklift beeps with an echo; school murmur, birds and chalk taps. Rain and wind have their own beds. Indoors, outside sounds become muffled.
 - Footsteps change with the ground (grass, tile, wood, concrete, rubber, puddle). Important sounds (bell, siren, horn, rain…) are also written on screen with a direction. Nothing is loud or scary.
 
+## Feel & fairness (Upgrade 5)
+- **Smoother looking around**: drag to turn 360°; the view glides to a stop when you let go, and every tiny mouse/finger step is used.
+- **Who is "it?"** A spinning orange arrow floats above the Finder's head (visible from far away), and the Finder wears jingle bells you can hear coming.
+- **Computer Finders are quicker and sharper**: they chase at full speed, see further, check spots faster, and come to look when a kid has been hiding a long time (the Hide Meter). A kid standing in the open is usually caught in ~15 s; sprinting and good hiding still work.
+- **Catch alerts**: a different sound for *you got caught* (boing), *you caught someone* (fanfare) and *someone else was caught* (alert ping).
+- **Heartbeat + HOLD BREATH** (solo): your heartbeat speeds up as the Finder nears. While hidden, hold **V** (or the 🫁 button) to hold your breath: Finders notice you much less, but air lasts ~3 s and refills in ~6 s.
+
+## Levels, Smart Coach & mobile controls (Upgrade 6)
+- **Three levels** (all about how strong the Finder is): 😊 **Easy** – the Finder is slow, short-sighted and has few hints, so hiding is easy. ⚖️ **Intermediate** – fair 50-50. 😎 **Difficult** – the Finder is fast, sharp-eyed, hears further and has more hints and a longer tag reach. It applies to computer Finders and to you when *you* are the Finder (online it sets the number of hints and how often distractions happen). Data: `shared/levels.js`.
+- **🤖 Smart Coach** (rule-based, runs on the device, nothing leaves the phone; switch it off in the menu): it remembers your last rounds and nudges the Finder up to ±30% (stronger if you hide very well, weaker if you struggle; the reverse when you are the Finder), says so at the start of a round, and makes a personal **challenge** each round from your own history (stay free X seconds, try a new kind of hiding spot, hold your breath near the Finder, catch kids fast). Finishing one earns ⭐ stars, stored on the device. It also gives spoken time warnings at 60 / 30 / 10 seconds.
+- **Phones & iPads (PUBG-style)**: floating left stick; **push it all the way out and it locks into sprint** (glowing ring + chevrons, a tiny buzz); drag anywhere on the right to look (it glides to a stop); ⟲ ⟳ buttons turn the view; Jump, Sneak, Tag, Hint and Hold-Breath buttons.
+- **Sounds**: running has heavier steps with a cloth swish and a breathless pant after a long sprint; a calm tip-toe music track plays during hiding time, the cheerful track starts when the Finder is released; caught/alert sounds as before.
+- **Timer & Finder pointer**: a big timer that turns orange then red; an orange arrow on the screen edge points to the Finder with the distance when you turn away; the Finder wears a bobbing 🔎 FINDER tag above their head.
+
 ## Host room options
-In the waiting room the host can set the **map**, max players (2–10), round time (1:40 / 3:00 / 5:00), hiding head start (20 / 30 / 45 s), difficulty (Easy gives Finders 4 hints and rarer events, Hard gives 2 hints and more events) and random events On/Off. Everyone sees the choices; only the host can change them, and the server re-checks every value. The map is Sunshine Society for now. Finder rotation is fair across rounds.
+In the waiting room the host can set the **map**, max players (2–10), round time (1:40 / 3:00 / 5:00), hiding head start (20 / 30 / 45 s), level (Easy gives the Finder 2 hints and more distractions, Intermediate 3, Difficult 4 hints and fewer distractions) and random events On/Off. Everyone sees the choices; only the host can change them, and the server re-checks every value. The map is Sunshine Society for now. Finder rotation is fair across rounds.
 
 ## Controls
 Desktop: **WASD/arrows** move · **drag mouse** look · **E** hide/interact · **Space** jump · **Shift** run · **C** sneak · **F** tag · **H** hint · **T** tip · **G** throw sound · **1-3** choose option

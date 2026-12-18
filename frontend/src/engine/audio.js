@@ -100,6 +100,14 @@ class AudioEngine {
       case 'wind': this.noise(2.6, { freq: 500, q: 0.6, vol: 0.12, slide: 500 }); this.noise(2.2, { freq: 900, q: 0.4, vol: 0.07, delay: 1.1, slide: -500 }); break;
       case 'powerdown': this.tone(400, 0.7, { type: 'sine', vol: 0.15, slide: -300 }); break;
       case 'powerup': this.tone(200, 0.5, { type: 'sine', vol: 0.12, slide: 400 }); break;
+      case 'alert': this.tone(988, 0.12, { type: 'triangle', vol: 0.24 }); this.tone(1318, 0.12, { type: 'triangle', vol: 0.24, delay: 0.13 }); this.tone(1760, 0.3, { type: 'triangle', vol: 0.26, delay: 0.26 }); this.noise(0.3, { freq: 2200, q: 0.5, vol: 0.06, slide: -1200, delay: 0.05 }); break;
+      case 'gotcha': [523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.14, { type: 'triangle', vol: 0.28, delay: i * 0.07 })); this.tone(1568, 0.4, { type: 'sine', vol: 0.25, delay: 0.32 }); this.noise(0.25, { freq: 3000, q: 0.5, vol: 0.08, slide: -2000 }); break;
+      case 'caughtyou': this.tone(520, 0.4, { type: 'sine', vol: 0.3, slide: -340 }); this.tone(260, 0.45, { type: 'triangle', vol: 0.22, slide: -100, delay: 0.3 }); this.tone(700, 0.1, { type: 'square', vol: 0.1, delay: 0.05 }); this.tone(1100, 0.25, { type: 'sine', vol: 0.18, delay: 0.55, slide: 500 }); break;
+      case 'heart': this.tone(68, 0.13, { type: 'sine', vol: 0.26, slide: -18 }); this.tone(58, 0.15, { type: 'sine', vol: 0.2, slide: -14, delay: 0.17 }); break;
+      case 'jingle': for (let i = 0; i < 3; i++) this.tone(2300 + Math.random() * 900, 0.14, { type: 'sine', vol: 0.07, pos, delay: i * 0.05 + Math.random() * 0.03 }); break;
+      case 'pant': this.noise(0.28, { freq: 1100, q: 0.5, vol: 0.07, slide: 700 }); this.noise(0.3, { freq: 900, q: 0.5, vol: 0.06, slide: -500, delay: 0.35 }); break;
+      case 'inhale': this.noise(0.35, { freq: 1200, q: 0.4, vol: 0.05, slide: 800 }); break;
+      case 'gasp': this.noise(0.4, { freq: 1500, q: 0.4, vol: 0.12, slide: -900 }); this.tone(330, 0.2, { type: 'sine', vol: 0.08, slide: -120 }); break;
       case 'thud': this.tone(110, 0.14, { type: 'sine', vol: 0.12, pos, slide: -40 }); break;
       case 'bush': this.sfx('rustle', pos); break;
       default: break;
@@ -114,8 +122,9 @@ class AudioEngine {
   dirWord(pos) { const dx = pos.x - this.lpos.x, dz = pos.z - this.lpos.z, d = Math.hypot(dx, dz); if (d < 4) return 'right here'; const fx = this.fwd?.x ?? 0, fz = this.fwd?.z ?? -1, rx = -fz, rz = fx; const f = (dx * fx + dz * fz) / d, r = (dx * rx + dz * rz) / d; return Math.abs(f) > Math.abs(r) ? (f > 0 ? 'in front' : 'behind you') : r > 0 ? 'on your right' : 'on your left'; }
 
   // ---- footsteps change with the ground under you ----
-  footstep(surface, pos = null, { soft = false, wet = false, puddle = false } = {}) {
-    if (!this.ctx) return; const v = soft ? 0.45 : 1;
+  footstep(surface, pos = null, { soft = false, wet = false, puddle = false, run = false, sprint = false } = {}) {
+    if (!this.ctx) return; const v = soft ? 0.45 : sprint ? 1.7 : run ? 1.35 : 1;
+    if (run || sprint) { this.tone(sprint ? 85 : 100, 0.1, { type: 'sine', vol: sprint ? 0.2 : 0.13, pos, slide: -30 }); this.noise(0.05, { freq: 3200, q: 0.7, vol: sprint ? 0.07 : 0.04, pos, type: 'highpass' }); }   // heavier thump + cloth swish when running
     if (puddle) { this.sfx('splash', pos); return; }
     const r = Math.random();
     switch (surface) {
@@ -191,13 +200,16 @@ class AudioEngine {
   // ---- music: small procedural loops (cheerful day, mellow night, tense final) ----
   setMusic(mode) {
     if (this.musicMode === mode) return; this.musicMode = mode; clearInterval(this.musicTimer); this.step = 0;
-    if (mode === 'day' || mode === 'night') this.night = mode === 'night'; this.setAmbOn(mode === 'day' || mode === 'night' || mode === 'final');
+    if (mode === 'day' || mode === 'night') this.night = mode === 'night'; this.setAmbOn(mode === 'day' || mode === 'night' || mode === 'final' || mode === 'hide');
     if (!this.ctx || mode === 'off' || !this.musicOn) return;
-    const scales = { day: [262, 330, 392, 440, 523, 440, 392, 330], night: [220, 262, 330, 262, 294, 262, 220, 196], final: [220, 233, 220, 247, 220, 233, 262, 233], menu: [330, 392, 523, 392, 440, 392, 330, 294] };
-    const bpm = { day: 260, night: 380, final: 190, menu: 300 }[mode] || 300;
+    const scales = { day: [262, 330, 392, 440, 523, 440, 392, 330], night: [220, 262, 330, 262, 294, 262, 220, 196], final: [220, 233, 220, 247, 220, 233, 262, 233], hide: [196, 0, 247, 0, 220, 0, 294, 247, 0, 196, 0, 220, 0, 175, 0, 0], menu: [330, 392, 523, 392, 440, 392, 330, 294] };
+    const bpm = { day: 260, night: 380, final: 190, hide: 300, menu: 300 }[mode] || 300;
     const seq = scales[mode] || scales.day;
     this.musicTimer = setInterval(() => {
       if (!this.enabled || !this.musicOn) return;
+      if (mode === 'hide') {                                  // HIDE TIME track: soft tip-toe plucks and a quiet clock tick
+        const n = seq[this.step % seq.length]; if (n) this.musicNote(n, 'sine', 0.2); if (this.step % 2 === 0) this.musicNote(1400, 'square', 0.025); if (this.step % 8 === 0) this.musicNote(98, 'sine', 0.3); this.step++; return;
+      }
       const f = seq[this.step % seq.length] * (this.step % 16 >= 8 && mode !== 'final' ? 1.5 : 1);
       this.musicNote(f, mode === 'final' ? 'sawtooth' : 'triangle', 0.22);
       if (this.step % 4 === 0) this.musicNote(seq[0] / 2, 'sine', 0.35);

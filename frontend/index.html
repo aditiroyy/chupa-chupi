@@ -71,8 +71,11 @@
         <button class="tcard day on" data-time="day"><span>☀️</span><b>Day Time</b><small>Bright &amp; sunny</small></button>
         <button class="tcard night" data-time="night"><span>🌙</span><b>Night Time</b><small>Sneak out of your home!</small></button>
       </div>
-      <div class="optrow"><b>🤖 Computer kids</b>
-        <div class="seg" id="seg-diff"><button data-diff="easy">😊 Easy</button><button data-diff="normal">🙂 Normal</button><button data-diff="hard">😎 Hard</button></div>
+      <div class="optrow"><b>🎚️ Level <small>(how strong the Finder is)</small></b>
+        <div class="seg" id="seg-diff"><button data-diff="easy">😊 Easy<small>Finder is slow</small></button><button data-diff="normal">⚖️ Intermediate<small>Fair 50-50</small></button><button data-diff="hard">😎 Difficult<small>Finder is sharp</small></button></div>
+      </div>
+      <div class="optrow coachrow"><label class="smartcoach"><input type="checkbox" id="chk-coach" checked><span>🤖 Smart Coach <small>learns how you play, tunes the level a little and gives you a challenge</small></span></label></div>
+      <div class="optrow"><b>🤖 Computer kids play as</b>
         <div class="seg" id="seg-role"><button data-role="hider">🙈 I hide</button><button data-role="finder">🔎 I find</button><button data-role="mixed">🔀 Mixed</button></div></div>
       <button class="btn xl go" id="btn-start">🏃 LET'S PLAY!</button>
     </div>
@@ -130,6 +133,8 @@
 
   <!-- ===================== GAME HUD ===================== -->
   <div id="hud" class="hidden">
+    <div id="finder-ptr" class="finder-ptr hidden"><b>▲</b><span></span></div>
+    <div id="challenge" class="challenge hidden"><span id="ch-star">⭐ 0</span><div><small>🎯 TODAY'S CHALLENGE</small><span id="ch-text"></span><i id="ch-bar"></i></div></div>
     <div class="vignette" id="vignette"></div>
     <div class="top-left">
       <div class="panel" id="teams">
@@ -161,7 +166,7 @@
     <div id="banner" class="banner hidden"><b id="banner-t"></b><span id="banner-s"></span></div>
     <div id="countdown" class="countdown hidden"></div>
     <div id="counting" class="counting hidden"><div class="eyes">🙈</div><b id="counting-n">1</b><span>Counting... everyone is hiding!</span></div>
-    <div id="hidden-ind" class="hidden-ind hidden"><b>🤫 HIDDEN</b><div class="meter"><i id="hide-meter"></i></div><small id="hide-note">Stay quiet…</small></div>
+    <div id="hidden-ind" class="hidden-ind hidden"><b>🤫 HIDDEN</b><div class="meter"><i id="hide-meter"></i></div><div id="air-wrap" class="meter air hidden"><i id="air-meter"></i></div><small id="hide-note">Stay quiet…</small></div>
     <div id="hintarc" class="hintarc hidden"><div class="arrow"></div></div>
     <div id="subtitle" class="subtitle hidden"><b id="sub-name"></b><span id="sub-text"></span></div>
     <div id="mother" class="mother hidden"><div class="mh">👩 <b id="mother-name"></b></div><p id="mother-text"></p><div id="mother-btns"></div></div>
@@ -171,6 +176,8 @@
     <div class="actions" id="actions">
       <button class="act ability hider-only" id="act-tip" data-act="tip"><span>💡</span><small>TIP <i id="tip-n">2</i></small></button>
       <button class="act ability hider-only" id="act-distract" data-act="distract"><span>🔔</span><small>SOUND <i id="dist-n">2</i></small></button>
+ <button class="act rot" id="act-rotl" data-act="rotl"><span>⟲</span></button><button class="act rot" id="act-rotr" data-act="rotr"><span>⟳</span></button>
+      <button class="act ability hidden" id="act-breath" data-act="breath"><span>🫁</span><small>HOLD (V)</small></button>
       <button class="act ability hidden" id="act-token"><span>🎟️</span><small>TOKEN</small></button>
       <button class="act ability boost-only hidden" id="act-boost" data-act="boost"><span>⚡</span><small>BOOST</small></button>
       <button class="act ability finder-only" id="act-hint" data-act="hint"><span>👂</span><small>HINT <i id="hint-n">3</i></small><u id="hint-cd"></u></button>

@@ -3,6 +3,7 @@
 // only HEAR noise inside its radius, and never read a hidden kid's coordinates. Hiding spots, zones and routes are public map knowledge.
 import * as THREE from 'three';
 import { rectDist } from './physics.js';
+import { LEVELS } from '../../../shared/levels.js';
 
 // Six personalities. Each one changes how a bot hides, moves and searches.
 export const PERSONAS = {
@@ -15,9 +16,9 @@ export const PERSONAS = {
 };
 export const PERSONA_KEYS = Object.keys(PERSONAS);
 export const DIFFICULTY = {
-  easy:   { react: 0.45, vis: 0.8,  spd: 0.88, check: 0.55, reloc: 0.5, dist: 0, strat: 0.35, hear: 0.6 },
-  normal: { react: 0.75, vis: 1.0,  spd: 0.95, check: 0.72, reloc: 1.0, dist: 1, strat: 0.7,  hear: 0.85 },
-  hard:   { react: 1.0,  vis: 1.15, spd: 1.0,  check: 0.86, reloc: 1.4, dist: 2, strat: 1.0,  hear: 1.1 },
+  easy:   { ...LEVELS.easy,   dist: 0, reloc: 0.5 },
+  normal: { ...LEVELS.normal, dist: 1, reloc: 1.0 },
+  hard:   { ...LEVELS.hard,   dist: 2, reloc: 1.4 },
 };
 const OBVIOUS = new Set(['car', 'bush', 'tree']), UNUSUAL = new Set(['tank', 'boxes', 'curtain', 'closet', 'stairs', 'play', 'wall']);
 
@@ -25,7 +26,12 @@ export class Bots {
   constructor(game) { this.g = game; this.visited = new Map(); this.claimed = new Map(); this.hideClaim = new Map(); this.t = 0; }
   reset() { this.visited.clear(); this.claimed.clear(); this.hideClaim.clear(); this.t = 0; }
   P(b) { return PERSONAS[b.bot.persona] || PERSONAS.smart; }
-  D() { return DIFFICULTY[this.g.difficulty] || DIFFICULTY.normal; }
+  // level + Smart Coach nudge (the Finder gets a little stronger when the player is doing great, weaker when they struggle)
+  D() {
+    const g = this.g, key = g.difficulty, adj = g.coachAdj || 0; if (this._dk === key + adj) return this._d;
+    const b = DIFFICULTY[key] || DIFFICULTY.normal, m = 1 + adj; this._dk = key + adj;
+    this._d = { ...b, vis: b.vis * m, spd: b.speed * m, check: Math.min(1, b.check * m), hear: b.hear * m, react: Math.min(1, b.react * m) }; return this._d;
+  }
 
   update(dt) {
     this.t += dt; const g = this.g;
@@ -34,7 +40,7 @@ export class Bots {
       if (g.phase === 'over' || b.lift) continue;
       if (b.stun > 0) { if (b.hidden) g.forceOut(b); s.state = 'idle'; s.path = []; continue; }
       if (s.alert > 0) s.alert -= dt;
-      b.botSpeedMulBase = this.P(b).speed * this.D().spd;
+      b.botSpeedMulBase = this.P(b).speed * (b.role === 'finder' ? this.D().spd : 1);
       if (b.role === 'hider') this.hider(b, dt); else this.finder(b, dt);
     }
   }
@@ -86,7 +92,7 @@ export class Bots {
 
   // ---------------------------------------------------------------- senses (what a kid could really perceive)
   seesFinder(b, f) {
-    const g = this.g, dx = f.pos.x - b.pos.x, dz = f.pos.z - b.pos.z, d = Math.hypot(dx, dz); const range = (g.settings.time === 'night' ? 12 : 17) * g.weather.sightMul * this.D().vis;
+    const g = this.g, dx = f.pos.x - b.pos.x, dz = f.pos.z - b.pos.z, d = Math.hypot(dx, dz); const range = (g.settings.time === 'night' ? 12 : 17) * g.weather.sightMul;
     if (d > range || Math.abs(f.pos.y - b.pos.y) > 3) return false; return !g.physics.sightBlocked(b.pos.x, b.pos.z, f.pos.x, f.pos.z, Math.min(b.pos.y, f.pos.y) + 1.0);
   }
   // nearest Finder this bot can see or hear (+ a short memory of the last time it did)
@@ -171,7 +177,7 @@ export class Bots {
   // ---------------------------------------------------------------- finders
   canSee(f, h) {
     const g = this.g; const dx = h.pos.x - f.pos.x, dz = h.pos.z - f.pos.z, d = Math.hypot(dx, dz);
-    const range = (g.settings.time === 'night' ? 10 : 13) * g.weather.sightMul * this.D().vis * this.P(f).vision;
+    const range = (g.settings.time === 'night' ? 11 : 15) * g.weather.sightMul * this.D().vis * this.P(f).vision;
     if (d > range || Math.abs(h.pos.y - f.pos.y) > 2.5) return false;
     const fx = Math.sin(f.yaw), fz = Math.cos(f.yaw); if ((dx * fx + dz * fz) / (d || 1) < 0.08) return false;
     return !g.physics.sightBlocked(f.pos.x, f.pos.z, h.pos.x, h.pos.z, Math.min(f.pos.y, h.pos.y) + 1.0);
@@ -194,20 +200,25 @@ export class Bots {
     // 1. perceive: look every few tenths of a second (slower on easy)
     s.look = (s.look || 0) - dt;
     if (s.look <= 0) {
-      s.look = 0.7 - 0.45 * D.react;
+      s.look = 0.5 - 0.3 * D.react;
       let tgt = null, td = 1e9;
       for (const h of g.hiders()) { if (h.hidden || h.lift) continue; if (this.canSee(b, h)) { const d = Math.hypot(h.pos.x - b.pos.x, h.pos.z - b.pos.z); if (d < td) { td = d; tgt = h; } } }
       if (tgt) { s.chase = tgt; s.state = 'chase'; s.rep = 0; s.mem = { x: tgt.pos.x, z: tgt.pos.z, t: this.t }; }
       // very close to a hidden kid: might spot them (same radius a human Finder would see)
       for (const h of g.hiders()) {
         if (!h.hidden) continue; const d = Math.hypot(h.pos.x - b.pos.x, h.pos.z - b.pos.z); if (Math.abs(h.pos.y - b.pos.y) > 2.5) continue;
-        const exposure = Math.max(0, Math.min(1, (h.hidden.t - 10) / 20)); const r = 1.5 + exposure * 3;
-        if (d < r && !g.physics.sightBlocked(b.pos.x, b.pos.z, h.pos.x, h.pos.z, Math.min(b.pos.y, h.pos.y) + 0.8) && Math.random() < (0.3 + exposure * 0.3) * D.check) { g.catchHider(h, b); return; }
+        const hold = h.hidden.holding ? 0.2 : 1; const exposure = Math.max(0, Math.min(1, (h.hidden.t - 10) / 20)); const r = (1.5 + exposure * 3) * (h.hidden.holding ? 0.6 : 1);
+        if (d < r && !g.physics.sightBlocked(b.pos.x, b.pos.z, h.pos.x, h.pos.z, Math.min(b.pos.y, h.pos.y) + 0.8) && Math.random() < (0.3 + exposure * 0.3) * D.check * hold) { g.catchHider(h, b); return; }
       }
       // hear footsteps of kids who are running about (sound only, no line of sight needed)
       if (s.state !== 'chase') for (const h of g.hiders()) {
         if (h.hidden || h.lift || h.noiseR <= 0) continue; const d = Math.hypot(h.pos.x - b.pos.x, h.pos.z - b.pos.z);
-        if (d < h.noiseR * P.hear * D.hear && Math.abs(h.pos.y - b.pos.y) < 4 && Math.random() < 0.5) { s.state = 'investigate'; s.target = { x: h.pos.x + (Math.random() - 0.5) * 5, z: h.pos.z + (Math.random() - 0.5) * 5, level: 'ground' }; this.goto(b, s.target); s.invT = 0; break; }
+        if (d < h.noiseR * P.hear * D.hear && Math.abs(h.pos.y - b.pos.y) < 4 && Math.random() < 0.75) { s.state = 'investigate'; s.target = { x: h.pos.x + (Math.random() - 0.5) * 5, z: h.pos.z + (Math.random() - 0.5) * 5, level: 'ground' }; this.goto(b, s.target); s.invT = 0; break; }
+      }
+      // a kid who has been hiding a long time leaks little sounds (the Hide Meter!): a Finder nearby may come and look around
+      if (s.state !== 'chase' && s.state !== 'investigate') for (const h of g.hiders()) {
+        if (!h.hidden || h.hidden.holding || h.hidden.t < 16) continue; const d = Math.hypot(h.pos.x - b.pos.x, h.pos.z - b.pos.z); const ex = Math.min(1, (h.hidden.t - 10) / 20);
+        if (d < 22 && Math.abs(h.pos.y - b.pos.y) < 3 && Math.random() < 0.06 * ex * (D.hear + 0.3)) { s.state = 'investigate'; s.target = { x: h.pos.x + (Math.random() - 0.5) * 9, z: h.pos.z + (Math.random() - 0.5) * 9, level: h.pos.y > 3 ? 'roof' : 'ground' }; this.goto(b, s.target); s.invT = 0; break; }
       }
       // listen for other noises (mystery sounds, scolding, rustling)
       for (const n of g.noiseEvents) {
@@ -219,15 +230,15 @@ export class Bots {
       const h = s.chase;
       if (!h || h.role !== 'hider' || h.hidden) { s.state = 'idle'; return; }
       const d = Math.hypot(h.pos.x - b.pos.x, h.pos.z - b.pos.z);
-      if (d < 1.4 && Math.abs(h.pos.y - b.pos.y) < 2) { g.catchHider(h, b); s.state = 'idle'; return; }
+      if (d < 1.7 && Math.abs(h.pos.y - b.pos.y) < 2) { g.catchHider(h, b); s.state = 'idle'; return; }
       s.rep -= dt; if (s.rep <= 0 || !s.path.length) { s.rep = 0.5; const tgt = { x: h.pos.x, z: h.pos.z, level: h.pos.y > 3 ? 'roof' : 'ground' }; if (g.physics.los(b.pos.x, b.pos.z, h.pos.x, h.pos.z) && Math.abs(h.pos.y - b.pos.y) < 2) { s.path = [[h.pos.x, h.pos.z]]; s.pi = 0; } else this.goto(b, tgt.level === 'roof' ? { ...tgt, level: 'roof' + (g.map.blocks.find((k) => h.pos.x > k.x0 && h.pos.x < k.x1 && h.pos.z > k.z0 && h.pos.z < k.z1)?.id || 'A') } : tgt); }
-      this.follow(b, 'sprint', 0.8); s.lost = (s.lost || 0) + dt;
+      this.follow(b, 'sprint', 1.0); s.lost = (s.lost || 0) + dt;
       if (!this.canSee(b, h)) { if (s.lost > (D.strat > 0.5 ? 2.5 : 4)) { s.state = 'investigate'; s.target = { x: s.mem?.x ?? h.pos.x, z: s.mem?.z ?? h.pos.z, level: 'ground' }; this.goto(b, s.target); s.invT = 0; s.lost = 0; } } else { s.lost = 0; s.mem = { x: h.pos.x, z: h.pos.z, t: this.t }; }   // lost sight: go to where they were last seen
       return;
     }
     if (s.state === 'investigate') {
       s.invT += dt; const done = this.follow(b, P.quiet > 0.8 ? 'walk' : 'run', 0.95);
-      if (done || s.invT > 14 || s.stuck >= 3) { s.state = 'check'; s.wait = 1.0; s.spot = this.nearSpotAt(b); }
+      if (done || s.invT > 14 || s.stuck >= 3) { s.state = 'check'; s.wait = 0.8; s.spot = this.nearSpotAt(b); }
       return;
     }
     if (s.state === 'idle' || !s.spot) {
@@ -235,16 +246,16 @@ export class Bots {
     }
     if (s.state === 'goto') {
       const arrived = rectDist(b.pos, s.spot) < 1.6 && (s.spot.level.startsWith('roof') === b.pos.y > 3);
-      const done = arrived || this.follow(b, mode, 0.92 * (sp > 1.05 ? 1.0 : 1));
-      if (done || s.stuck >= 4) { s.state = 'check'; s.wait = 1.1; b.botMove = null; }
+      const done = arrived || this.follow(b, mode, 1.0);
+      if (done || s.stuck >= 4) { s.state = 'check'; s.wait = 0.8; b.botMove = null; }
       return;
     }
     if (s.state === 'check') {
       s.wait -= dt; b.pose = 'search';
       if (s.wait <= 0) {
         const spot = s.spot; let found = null;
-        for (const h of g.hiders()) if (h.hidden && ((spot && h.hidden.spot === spot) || rectDist(h.pos, { x: b.pos.x, z: b.pos.z, hx: 0, hz: 0 }) < 2.0) && Math.abs(h.pos.y - b.pos.y) < 2.5) { found = h; break; }
-        if (found) { const exposure = Math.max(0, Math.min(1, (found.hidden.t - 10) / 20)); if (Math.random() < D.check * P.check + exposure * 0.25) g.catchHider(found, b); }
+        for (const h of g.hiders()) if (h.hidden && ((spot && h.hidden.spot === spot) || rectDist(h.pos, { x: b.pos.x, z: b.pos.z, hx: 0, hz: 0 }) < 2.6) && Math.abs(h.pos.y - b.pos.y) < 2.5) { found = h; break; }
+        if (found) { const exposure = Math.max(0, Math.min(1, (found.hidden.t - 10) / 20)); if (Math.random() < (D.check * P.check + exposure * 0.25) * (found.hidden.holding ? 0.25 : 1)) g.catchHider(found, b); }
         if (spot) { this.visited.set(spot.id, this.t); this.claimed.delete(spot.id); }
         s.state = 'idle'; s.spot = null;
       }

@@ -14,7 +14,7 @@ const COUNTDOWN = FAST ? 0.4 : 4.2, HIDE_DEFAULT = 30, SEEK_DEFAULT = 180, FINAL
 // Options the HOST can change in the waiting room. Every value is checked here, so a cheating client cannot send anything else.
 export const OPTIONS = {
   maxPlayers: [2, 3, 4, 5, 6, 7, 8, 9, 10], seek: { short: 100, normal: 180, long: 300 }, hide: { short: 20, normal: 30, long: 45 },
-  events: [true, false], map: MAP_IDS, difficulty: { easy: { hints: 4, ev: 1.5 }, normal: { hints: 3, ev: 1 }, hard: { hints: 2, ev: 0.75 } },
+  events: [true, false], map: MAP_IDS, difficulty: { easy: { hints: 2, ev: 1.5 }, normal: { hints: 3, ev: 1 }, hard: { hints: 4, ev: 0.75 } },
 };
 export const defaultSettings = () => ({ maxPlayers: 10, seek: 'normal', hide: 'normal', events: true, difficulty: 'normal', map: 'society' });
 const HINT_RADIUS = 15, HINT_CD = 12, MAX_PLAYERS = 10, MIN_PLAYERS = 2, GRACE_MS = 25000;

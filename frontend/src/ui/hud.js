@@ -67,7 +67,16 @@ export class HUD {
   setPlayersCount() {}
   setTimer(label, secs, phase, total) {
     $('timer-label').textContent = label; $('timer-num').textContent = fmt(secs); $('timer-bar').style.width = total ? `${Math.max(0, Math.min(100, (secs / total) * 100))}%` : '0%';
-    $('timer').classList.toggle('low', secs < 10 && (phase === 'seek' || phase === 'hide'));
+    $('timer').classList.toggle('low', secs < 10 && (phase === 'seek' || phase === 'hide')); $('timer').classList.toggle('warn', secs >= 10 && secs < 30 && phase === 'seek');
+  }
+  setChallenge(c) {
+    const el = $('challenge'); if (!el) return; if (!c) return el.classList.add('hidden'); el.classList.remove('hidden');
+    $('ch-text').textContent = c.text; $('ch-star').textContent = `⭐ ${c.stars ?? 0}`; const pr = c.done ? 1 : Math.max(0, Math.min(1, (c.prog || 0) / (c.target || 1)));
+    $('ch-bar').style.width = `${pr * 100}%`; el.classList.toggle('done', !!c.done); el.classList.toggle('failed', !!c.failed && !c.done);
+  }
+  setPtr(p) {
+    const el = $('finder-ptr'); if (!el) return; if (!p) return el.classList.add('hidden'); el.classList.remove('hidden');
+    el.style.left = `${p.x}%`; el.style.top = `${p.y}%`; el.firstElementChild.style.transform = `rotate(${p.rot}rad)`; el.lastElementChild.textContent = p.text;
   }
   setRisk(zn) {
     const r = $('risk'); const key = zn ? zn.id : ''; if (key === this.riskKey) return; this.riskKey = key;
@@ -75,7 +84,9 @@ export class HUD {
     r.textContent = `⚠️ ${zn.warn.split('—')[0].trim()} · RISK: ${lbl}`; if (this.game?.phase !== 'idle') audio.sfx('warn');
   }
   setHidden(info) {
-    const el = $('hidden-ind'); if (!info) return el.classList.add('hidden'); el.classList.remove('hidden'); $('hide-meter').style.width = `${info.meter * 100}%`;
+    const el = $('hidden-ind'), bb = $('act-breath'), aw = $('air-wrap'); if (!info) { bb?.classList.add('hidden'); return el.classList.add('hidden'); } el.classList.remove('hidden'); $('hide-meter').style.width = `${info.meter * 100}%`;
+    const br = info.breath; bb?.classList.toggle('hidden', !br); aw?.classList.toggle('hidden', !br); if (br) { $('air-meter').style.width = `${br.air * 100}%`; }
+    if (br?.danger) { $('hide-note').textContent = br.holding ? '🫁 Holding your breath… stay still!' : '👣 Finder is close! HOLD your breath (V)'; return; }
     $('hide-note').textContent = info.meter > 0.7 ? 'Careful! You are leaking clues — move soon!' : info.meter > 0.25 ? 'Hmm… little sounds. Maybe switch spots?' : 'Stay quiet…';
   }
   setAbilities(a) {

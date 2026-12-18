@@ -72,7 +72,7 @@ export function initOnline(ctx) {
     ['maxPlayers', '👥 Max players', [[2, '2'], [4, '4'], [6, '6'], [8, '8'], [10, '10']]],
     ['seek', '⏱️ Round time', [['short', 'Short · 1:40'], ['normal', 'Normal · 3:00'], ['long', 'Long · 5:00']]],
     ['hide', '🏃 Hiding head start', [['short', '20 s'], ['normal', '30 s'], ['long', '45 s']]],
-    ['difficulty', '🎚️ Difficulty', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']]],
+    ['difficulty', '🎚️ Difficulty', [['easy', 'Easy · slow Finder'], ['normal', 'Intermediate · fair'], ['hard', 'Difficult · sharp Finder']]],
     ['events', '🌧️ Random events', [[true, 'On'], [false, 'Off']]],
   ];
   function renderOpts() {

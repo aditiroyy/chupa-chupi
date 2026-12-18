@@ -3,7 +3,7 @@ const $ = (id) => document.getElementById(id);
 
 export const DEFAULTS = () => ({ time: 'day', sound: true, music: true, voice: true, online: false,
   lookSens: matchMedia('(pointer:coarse)').matches ? 1.25 : 1, invertY: false, joySens: 1, joySize: 1, btnSize: 1, lefty: false,
-  difficulty: 'normal', role: 'mixed', gfx: matchMedia('(pointer:coarse)').matches ? 'medium' : 'high', volMusic: 1, volSfx: 1, volVoice: 1, volAmb: 1, subs: true, map: 'society' });
+  difficulty: 'normal', coach: true, role: 'mixed', gfx: matchMedia('(pointer:coarse)').matches ? 'medium' : 'high', volMusic: 1, volSfx: 1, volVoice: 1, volAmb: 1, subs: true, map: 'society' });
 
 // Push the saved settings into the game, controls, audio and CSS.
 export function applyControlSettings({ game, input, audio, settings: s }) {

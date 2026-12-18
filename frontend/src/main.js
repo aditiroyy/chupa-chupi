@@ -82,8 +82,9 @@ $('btn-poke').onclick = () => { audio.sfx('pop'); game.poke(); };
 $('btn-avatar-save').onclick = () => { ls.set('cc_profile', profile); refreshChip(); audio.sfx('go'); show('map'); };
 
 // ------------------------------------------------------------------ map & time of day
-function syncOpts() { document.querySelectorAll('#seg-diff button').forEach((b) => b.classList.toggle('on', b.dataset.diff === settings.difficulty)); document.querySelectorAll('#seg-role button').forEach((b) => b.classList.toggle('on', b.dataset.role === settings.role)); }
+function syncOpts() { const cc = document.getElementById('chk-coach'); if (cc) cc.checked = settings.coach !== false;  document.querySelectorAll('#seg-diff button').forEach((b) => b.classList.toggle('on', b.dataset.diff === settings.difficulty)); document.querySelectorAll('#seg-role button').forEach((b) => b.classList.toggle('on', b.dataset.role === settings.role)); }
 document.querySelectorAll('#seg-diff button').forEach((b) => (b.onclick = () => { settings.difficulty = b.dataset.diff; applySettings(); syncOpts(); audio.sfx('pop'); }));
+document.getElementById('chk-coach')?.addEventListener('change', (e) => { settings.coach = e.target.checked; applySettings(); audio.sfx('pop'); });
 document.querySelectorAll('#seg-role button').forEach((b) => (b.onclick = () => { settings.role = b.dataset.role; applySettings(); syncOpts(); audio.sfx('pop'); }));
 function syncMapUI() { syncOpts(); document.querySelectorAll('.mcard').forEach((c) => c.classList.toggle('on', c.dataset.map === (settings.map || 'society'))); document.querySelectorAll('.tcard').forEach((t) => t.classList.toggle('on', t.dataset.time === settings.time)); }
 document.querySelectorAll('.tcard').forEach((t) => (t.onclick = () => { settings.time = t.dataset.time; applySettings(); syncMapUI(); audio.sfx('pop'); }));
@@ -96,7 +97,7 @@ function startGame(withIntro) {
   audio.init(); ls.set('cc_profile', profile);
   screens.forEach((s) => $('screen-' + s).classList.remove('show')); $('screen-results').classList.remove('show');
   input.reset(); input.enabled = false;
-  const begin = () => { game.startMatch({ profile, name: profile.name, time: settings.time, difficulty: settings.difficulty, role: settings.role, map: settings.map || 'society' }); input.enabled = true; };
+  const begin = () => { game.startMatch({ profile, name: profile.name, time: settings.time, difficulty: settings.difficulty, coach: settings.coach !== false, role: settings.role, map: settings.map || 'society' }); input.enabled = true; };
   if (withIntro && (settings.map || 'society') === 'society') { playedIntro = true; playIntro(game, { time: settings.time, profile }, begin); } else begin();
 }
 $('btn-again').onclick = () => { $('screen-results').classList.remove('show'); startGame(false); };

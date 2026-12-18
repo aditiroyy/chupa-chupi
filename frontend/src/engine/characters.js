@@ -190,3 +190,14 @@ export function makeRing(color) {
   const r = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.06, 8, 28), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
   r.rotation.x = Math.PI / 2; r.position.y = 0.05; return r;
 }
+
+// A spinning, bobbing orange arrow that floats over the Finder's head, so everybody can tell who is "it" from far away.
+export function makeFinderMark() {
+  const g = new THREE.Group();
+  const mat = (c) => { const m = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.96, depthTest: false }); return m; };
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.55, 4), mat('#ff8a1f')); cone.rotation.x = Math.PI; cone.renderOrder = 8; g.add(cone);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 6, 16), mat('#ffe066')); ring.rotation.x = Math.PI / 2; ring.position.y = 0.45; ring.renderOrder = 8; g.add(ring);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), mat('#fff3b0')); ball.position.y = 0.45; ball.renderOrder = 8; g.add(ball);
+  const tag = makeLabel('🔎 FINDER', '#ffd23f'); tag.scale.set(2.6, 0.65, 1); tag.position.y = 1.0; g.add(tag);
+  g.scale.setScalar(1.25); return g;
+}
