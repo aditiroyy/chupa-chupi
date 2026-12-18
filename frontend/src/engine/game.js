@@ -44,7 +44,7 @@ export class Game {
     this.entities = []; this.me = null; this.mode = 'menu'; this.phase = 'idle';
     this.cam = { yaw: Math.PI, pitch: 0.38, dist: 7.5 }; this.lookPend = { x: 0, y: 0 }; this.camCfg = { sens: 1, inv: false }; this.baseFov = 60; this.fovK = 0; this.paused = false; this.gfx = 'high'; this.camLook = new THREE.Vector3();
     this.particles = []; this.noiseEvents = []; this.clock = new THREE.Clock(); this.time = 0;
-    this.input = null; this.settings = { time: 'day' }; this.coach = new Coach(); this.coachAdj = 0; this._warned = {};
+    this.input = null; this.coarse = matchMedia('(pointer:coarse)').matches; this.settings = { time: 'day' }; this.coach = new Coach(); this.coachAdj = 0; this._warned = {};
     this.attract = { a: 0 }; this.previewActor = null; this.cutscene = null;
     this.spotMarkers = this.buildSpotMarkers();
     this.tipSpot = null; this.tipT = 0;
@@ -239,6 +239,7 @@ export class Game {
   loop() {
     requestAnimationFrame(this.loop);
     const dt = Math.min(0.05, this.clock.getDelta()); this.time += dt;
+    if (this.coarse && this.mode !== 'match' && (this._skip = !this._skip)) return;      // phones: menus and attract mode run at 30 fps so scrolling stays smooth
     this.tickWeather(dt); this.world.update(dt, this.camera.position);
     if (this.mode === 'menu') this.updateAttract(dt);
     else if (this.mode === 'avatar') this.updateAvatar(dt);
@@ -252,16 +253,17 @@ export class Game {
   // Graphics preset chosen in Settings (Low / Medium / High). The automatic quality guard below can still lower it further.
   setGraphics(level) {
     this.gfx = level; this.qLevel = 0; const dpr = window.devicePixelRatio || 1, mobile = matchMedia('(pointer:coarse)').matches;
-    this.renderer.setPixelRatio(level === 'low' ? 1 : level === 'medium' ? Math.min(dpr, 1.25) : Math.min(dpr, mobile ? 1.5 : 1.75));
+    this.renderer.setPixelRatio(level === 'low' ? 1 : level === 'medium' ? Math.min(dpr, mobile ? 1.1 : 1.25) : Math.min(dpr, mobile ? 1.35 : 1.75));
     const sun = this.world.sun, size = level === 'high' ? 2048 : 1024; sun.castShadow = level !== 'low';
     if (sun.shadow.mapSize.x !== size) { sun.shadow.mapSize.set(size, size); sun.shadow.map?.dispose(); sun.shadow.map = null; }
     this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; }); this.resize();
   }
   // Automatically lowers detail on slow phones/tablets so little kids never get a laggy game.
   adaptQuality(dt) {
-    this.qAcc = (this.qAcc || 0) + 1; this.qT = (this.qT || 0) + dt; if (this.qT < 3) return;
+    this.qAcc = (this.qAcc || 0) + 1; this.qT = (this.qT || 0) + dt; if (this.qT < (this.coarse ? 2 : 3)) return;
     const fps = this.qAcc / this.qT; this.qAcc = 0; this.qT = 0; this.qLevel = this.qLevel || 0;
-    if (fps < 24 && this.qLevel < 3) {
+    if (this.mode !== 'match') { this.qAcc = 0; this.qT = 0; return; }
+    if (fps < (this.coarse ? 42 : 24) && this.qLevel < 3) {
       this.qLevel++;
       if (this.qLevel === 1) this.renderer.setPixelRatio(1);
       if (this.qLevel === 2) { this.world.sun.shadow.mapSize.set(512, 512); this.world.sun.shadow.map?.dispose(); this.world.sun.shadow.map = null; }
@@ -728,7 +730,7 @@ export class Game {
     const kinds = [...new Set(this.map.spots.map((s) => s.kind))].filter((k) => k !== 'center').slice(0, 14);
     const role = this.humanFinder ? 'finder' : 'hider'; const ch = c.make(role, kinds, this.seekTotal || 180);
     this.hud.setChallenge({ ...ch, stars: c.d.stars });
-    const note = c.note(role); this.hud.toast(`${L.emoji} Level: ${L.name} — ${L.blurb}`, 'info'); if (note) setTimeout(() => this.hud.toast(`🤖 Smart Coach: ${note}`, 'info'), 1600);
+    const note = c.note(role); this.hud.toast(`${L.emoji} ${L.name} level${note ? ' · 🤖 ' + note : ''}`, 'info');
   }
   challengeEvent(type, x) {
     const c = this.coach.ch; if (!c || c.done || c.failed) return;
@@ -773,7 +775,7 @@ export class Game {
     if (!best) return this.hud.setPtr(null);
     const v = new THREE.Vector3(best.pos.x, best.pos.y + (best.avatar.height || 1.3) + 0.6, best.pos.z).project(this.camera);
     if (v.z < 1 && Math.abs(v.x) < 0.9 && Math.abs(v.y) < 0.85 && bd < 45) return this.hud.setPtr(null);
-    let x = v.x, y = v.y; if (v.z > 1) { x = -x; y = -y; } const m = Math.max(Math.abs(x), Math.abs(y)) || 1; x = (x / m) * 0.86; y = (y / m) * 0.8;
+    let x = v.x, y = v.y; if (v.z > 1) { x = -x; y = -y; } const m = Math.max(Math.abs(x), Math.abs(y)) || 1; x = (x / m) * 0.86; y = (y / m) * (y < 0 ? 0.62 : 0.8);
     this.hud.setPtr({ x: (x * 0.5 + 0.5) * 100, y: (1 - (y * 0.5 + 0.5)) * 100, rot: Math.atan2(x, y), text: `${best.name.replace(/^🔶 /, '')} · ${Math.round(bd)} m` });
   }
   footstep(e, own = false) {

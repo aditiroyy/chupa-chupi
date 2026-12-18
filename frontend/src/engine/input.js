@@ -71,6 +71,7 @@ export class Input {
       b.addEventListener('contextmenu', (e) => e.preventDefault());
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault(); b.setPointerCapture(e.pointerId); const a = b.dataset.act;
+        if (a === 'more') { const box = document.getElementById('actions'); const open = box.classList.toggle('open'); b.classList.toggle('on', open); clearTimeout(this.moreT); if (open) this.moreT = setTimeout(() => { box.classList.remove('open'); b.classList.remove('on'); }, 9000); return; }
         if (a === 'rotl' || a === 'rotr') { this.rot = a === 'rotl' ? -1 : 1; b.classList.add('on'); return; }
         if (a === 'breath') { this.breathBtn = true; b.classList.add('on'); return; }
         if (a === 'runtoggle') { this.runHold = true; b.classList.add('on'); return; }          // HOLD to sprint, release to walk

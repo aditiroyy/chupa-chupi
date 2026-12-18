@@ -259,10 +259,53 @@ body.lefty .joy-zone { left: auto; right: 0; } body.lefty .joystick { left: auto
 .challenge small { display: block; font-size: 10px; opacity: .6; letter-spacing: .5px; } .challenge i { position: absolute; left: 0; bottom: 0; height: 4px; background: #ffb703; width: 0; transition: width .3s; }
 .challenge.done { background: #fff3c4; } .challenge.done i { background: #16c172; } .challenge.failed { opacity: .55; }
 .joystick.sprint .base { border-color: #ffb703; box-shadow: 0 0 18px 4px rgba(255,183,3,.7); } .joystick.sprint .base::before { content: '»»'; position: absolute; top: -26px; left: 50%; transform: translateX(-50%) rotate(-90deg); font-size: 26px; font-weight: 900; color: #ffb703; text-shadow: 0 2px 4px rgba(0,0,0,.5); }
-.act.rot { display: none; width: 52px; height: 52px; min-width: 0; }
-@media (pointer: coarse) { .act.rot { display: flex; position: fixed; bottom: calc(150px + var(--safe-b, 0px)); } #act-rotl { right: 150px; } #act-rotr { right: 90px; } .act.rot span { font-size: 26px; } .act.rot.on { filter: brightness(1.25); } }
+.act.rot { display: none; } .act.rot.on { filter: brightness(1.25); }
+.act.more { display: none; }
+
 #seg-diff { display: flex; flex-wrap: wrap; } #seg-diff button { flex: 1 1 30%; line-height: 1.15; padding: 8px 6px; } #seg-diff button small { display: block; font-size: 10px; font-weight: 600; opacity: .75; }
 .optrow label.smartcoach { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-weight: 700; font-size: 14px; }
 .coachrow { width: 100%; } .optrow label.smartcoach { display: flex; align-items: center; gap: 10px; background: #fff; border-radius: 16px; padding: 8px 12px; box-shadow: 0 3px 0 rgba(0,0,0,.15); width: 100%; box-sizing: border-box; } .optrow label.smartcoach span { font-weight: 800; font-size: 14px; } .optrow label.smartcoach small { display: block; font-weight: 600; opacity: .65; font-size: 11px; } .optrow label.smartcoach input { width: 22px; height: 22px; flex: none; }
 
 @media (max-height: 460px) { .challenge { top: auto; bottom: calc(8px + var(--safe-b, 0px)); } .timer b { font-size: 36px; } }
+
+/* ---- smooth touch scrolling (the old rule "* { touch-action: none }" blocked scrolling whenever a finger started on a card or button) ---- */
+html, body { overscroll-behavior: none; }
+.screen, .screen * { touch-action: pan-y; }
+.screen canvas, .screen input[type=range] { touch-action: none; }
+.map-wrap, .sheet, .card, .lobby, .res-card, .host-opts { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scroll-behavior: auto; }
+.screen button, .screen .tcard, .screen .mcard, .screen .seg button { cursor: pointer; }
+@supports (height: 100dvh) { .sheet { max-height: 56dvh; } .card { max-height: 88dvh; } .res-card { max-height: 94dvh; } .joy-zone { height: min(72dvh, 440px); } }
+@media (pointer: coarse) {
+  .screen.modal, #screen-results, .panel { backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .screen.modal { background: rgba(30, 10, 60, 0.72); }
+  .map-wrap { padding-bottom: calc(36px + var(--safe-b)); }
+  .screen button, .act { transition: none; }
+}
+
+/* ---- PHONES: a clean, minimal screen while playing. The rarely-used buttons live behind the MORE (⋯) button. ---- */
+@media (pointer: coarse) {
+  .act { width: 54px; height: 54px; } .act.big { width: 70px; height: 70px; } .act span { font-size: 24px; } .act.big span { font-size: 30px; } .act small { font-size: 9px; } .act.big small { font-size: 11px; }
+  .act.more { display: flex; width: 44px; height: 44px; background: rgba(255,255,255,.85); opacity: .9; } .act.more span { font-size: 22px; line-height: .6; } .act.more small { display: none; }
+  .act.more.badge::after { content: ''; position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; background: #ff3d6e; border: 2px solid #fff; }
+  .actions { gap: 8px; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(10px + var(--safe-b)); }
+  .actions:not(.open) .extra { display: none !important; } .actions.open .extra:not(.hidden) { display: flex; } .actions.open { background: rgba(43,26,74,.55); border-radius: 26px; padding: 8px; }
+  .actions:not(.open) .act:not(.big):not(#act-hint) small { display: none; }
+  .timer { min-width: 104px; padding: 2px 14px 8px; border-radius: 16px; } .timer b { font-size: 30px; } .timer span { font-size: 10px; }
+  .minimap { width: 88px; height: 88px; border-width: 3px; border-radius: 16px; }
+  .panel { min-width: 0; max-width: 150px; padding: 5px 9px; border-radius: 14px; font-size: 11px; } .panel li { font-size: 11px; }
+  .prompt { bottom: calc(12px + var(--safe-b)); gap: 6px; max-width: 56vw; } .prompt button { padding: 5px 12px; font-size: 14px; border-width: 3px; border-radius: 16px; box-shadow: 0 3px 0 rgba(0,0,0,.25); gap: 6px; } .prompt button .k { font-size: 11px; padding: 0 6px; }
+  .challenge { display: none; } .challenge.peek { display: flex; top: calc(84px + env(safe-area-inset-top, 0px)); bottom: auto; font-size: 12px; padding: 4px 10px; }
+  .finder-ptr b { font-size: 24px; } .finder-ptr span { font-size: 10px; padding: 1px 6px; }
+  .joystick { width: calc(132px * var(--joy-size, 1)); height: calc(132px * var(--joy-size, 1)); }
+  .token-menu { font-size: 13px; }
+}
+@media (pointer: coarse) and (orientation: portrait) { .prompt { bottom: calc(170px + var(--safe-b)); max-width: 92vw; } }
+
+@media (pointer: coarse) {
+  .toast { font-size: 12px; padding: 5px 10px; border-radius: 12px; max-width: 44vw; } .toast.catch, .toast.danger { font-size: 13px; }
+  .banner { top: 26%; } .banner b { font-size: clamp(22px, 5vw, 40px); -webkit-text-stroke: 4px var(--ink); } .banner span { font-size: 12px; padding: 3px 12px; }
+}
+
+@media (pointer: coarse) and (max-height: 460px) { .challenge.peek { top: calc(78px + env(safe-area-inset-top, 0px)); bottom: auto; } }
+
+@media (pointer: coarse) and (orientation: landscape) { .prompt { left: 45%; max-width: 54vw; } }

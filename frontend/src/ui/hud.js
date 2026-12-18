@@ -11,6 +11,7 @@ export class HUD {
     this.el = { hud: $('hud'), toasts: $('toasts'), banner: $('banner'), prompt: $('prompt') };
     this.timers = {}; this.promptKey = ''; this.floor = 'g'; this.floorManual = false; this.lastLevel = 'g';
     $('teams-toggle').onclick = () => $('teams').classList.toggle('collapsed');
+    if (matchMedia('(pointer:coarse)').matches) $('teams').classList.add('collapsed');         // phones: start with the team list folded away
     document.querySelectorAll('.floors button').forEach((b) => (b.onclick = (e) => { e.stopPropagation(); this.floor = b.dataset.floor; this.floorManual = true; document.querySelectorAll('.floors button').forEach((x) => x.classList.toggle('on', x === b)); }));
     $('minimap-wrap').onclick = () => $('minimap-wrap').classList.toggle('big');
     this.mm = $('minimap').getContext('2d'); this.mmStatic = {};
@@ -32,11 +33,11 @@ export class HUD {
   shake() { document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 420); }
   toast(text, kind = 'info') {
     const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = text; this.el.toasts.appendChild(t);
-    while (this.el.toasts.children.length > 4) this.el.toasts.firstChild.remove();
-    setTimeout(() => t.classList.add('out'), 3600); setTimeout(() => t.remove(), 4100);
+    const max = matchMedia('(pointer:coarse)').matches ? 2 : 4; while (this.el.toasts.children.length > max) this.el.toasts.firstChild.remove();      // phones: at most 2 messages at once
+    setTimeout(() => t.classList.add('out'), 3000); setTimeout(() => t.remove(), 3500);
   }
   // caption for an important SOUND (rain, bell, siren...) — can be turned off in Settings
-  setToken(n) { $('act-token').classList.toggle('hidden', !(n > 0)); if (!(n > 0)) $('token-menu').classList.add('hidden'); }
+  setToken(n) { $('act-more')?.classList.toggle('badge', n > 0); $('act-token').classList.toggle('hidden', !(n > 0)); if (!(n > 0)) $('token-menu').classList.add('hidden'); }
   caption(text) { if (this.subsOn === false) return; $('sub-name').textContent = '🔊 Sound'; $('sub-name').style.color = '#bde7ff'; $('sub-text').textContent = text; $('subtitle').classList.remove('hidden'); this.later('sub', () => $('subtitle').classList.add('hidden'), 3000); }
   subtitle(name, text, color = '#fff') {
     $('sub-name').textContent = name; $('sub-name').style.color = color === '#3b4a6b' ? '#9ec1ff' : '#ffd27a'; $('sub-text').textContent = text; $('subtitle').classList.remove('hidden'); this.later('sub', () => $('subtitle').classList.add('hidden'), 3800);
@@ -71,11 +72,13 @@ export class HUD {
   }
   setChallenge(c) {
     const el = $('challenge'); if (!el) return; if (!c) return el.classList.add('hidden'); el.classList.remove('hidden');
+    const ck = c.text + (c.done ? 'D' : '') + (c.failed ? 'F' : ''); if (ck !== this._chKey) { this._chKey = ck; el.classList.add('peek'); clearTimeout(this._chT); this._chT = setTimeout(() => el.classList.remove('peek'), 7000); }      // on phones the chip shows for a few seconds, then tucks away
     $('ch-text').textContent = c.text; $('ch-star').textContent = `⭐ ${c.stars ?? 0}`; const pr = c.done ? 1 : Math.max(0, Math.min(1, (c.prog || 0) / (c.target || 1)));
     $('ch-bar').style.width = `${pr * 100}%`; el.classList.toggle('done', !!c.done); el.classList.toggle('failed', !!c.failed && !c.done);
   }
   setPtr(p) {
-    const el = $('finder-ptr'); if (!el) return; if (!p) return el.classList.add('hidden'); el.classList.remove('hidden');
+    const el = $('finder-ptr'); if (!el) return; if (!p) { if (this._pk !== 'off') { this._pk = 'off'; el.classList.add('hidden'); } return; }
+    const key = `${Math.round(p.x * 2)}|${Math.round(p.y * 2)}|${Math.round(p.rot * 25)}|${p.text}`; if (key === this._pk) return; this._pk = key; el.classList.remove('hidden');
     el.style.left = `${p.x}%`; el.style.top = `${p.y}%`; el.firstElementChild.style.transform = `rotate(${p.rot}rad)`; el.lastElementChild.textContent = p.text;
   }
   setRisk(zn) {
