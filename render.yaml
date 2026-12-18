@@ -1,0 +1,14 @@
+# Render "Blueprint": tells Render how to run the CHUPA CHUPI game server (the part that lets friends play together).
+services:
+  - type: web
+    name: chupa-chupi-server
+    runtime: node
+    plan: free
+    buildCommand: cd backend && npm install --omit=dev
+    startCommand: node backend/src/server.js
+    healthCheckPath: /
+    envVars:
+      - key: CORS_ORIGIN          # only our game website may connect
+        value: https://frontend-two-xi-36.vercel.app
+      - key: NODE_VERSION
+        value: 20

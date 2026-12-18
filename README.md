@@ -77,6 +77,13 @@ In the waiting room the host can set the **map**, max players (2–10), round ti
 Desktop: **WASD/arrows** move · **drag mouse** look · **E** hide/interact · **Space** jump · **Shift** run · **C** sneak · **F** tag · **H** hint · **T** tip · **G** throw sound · **1-3** choose option
 Phone/tablet: joystick (left), drag right side to look, big buttons.
 
+## Putting it online for friends (Vercel + Render)
+The website (`frontend/`) lives on **Vercel**. The game server (`backend/`) needs a host that keeps programs running, so it goes on **Render** (`render.yaml` is the recipe).
+1. Render → **New → Blueprint** → pick this GitHub repo → **Apply**. Wait for "Live" and copy the server address (like `https://chupa-chupi-server.onrender.com`).
+2. Vercel → project **frontend** → Settings → Environment Variables → add `VITE_SERVER_URL` = that Render address (no slash at the end) → Deployments → **Redeploy**.
+3. Share the Vercel link. Friends: Create Room / Join Room with the 4-letter code.
+The free Render server sleeps after ~15 min without players, so the first room after a break takes ~1 minute to wake up.
+
 ## Folder map
 | Folder | What's in it |
 |---|---|
