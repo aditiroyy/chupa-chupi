@@ -24,6 +24,7 @@ let profile = ls.get('cc_profile', null);
 const hasProfile = !!profile;
 profile = profile || { gender: 'boy', skin: 1, hair: 1, outfit: 4, outfit2: 0, style: 0, hairStyle: 0, hat: false, name: randName() };
 let settings = { ...DEFAULTS(), ...ls.get('cc_settings', {}) };
+if (settings.v !== 4) { settings.v = 4; if (matchMedia('(pointer:coarse)').matches) { settings.gfx = 'low'; settings.subs = false; } }      // one-time: lighter and quieter defaults for phones
 let stats = ls.get('cc_stats', { games: 0, wins: 0, tags: 0, caught: 0, best: 0 });
 let playedIntro = false, currentScreen = 'home';
 
@@ -157,3 +158,15 @@ const online = initOnline({ game, hud, input, ls, modal, show, settings, applySe
 // ------------------------------------------------------------------ settings & pause menu
 const menu = initMenu({ game, input, audio, settings, applySettings, modal, show, ls, toast: toastHome });
 menu.setOnline(online);
+
+
+// ---- zoom guard: iPhones/iPads can still pinch- or double-tap-zoom even with user-scalable=no. Block it, and offer a one-tap reset if it happens.
+['gesturestart', 'gesturechange', 'gestureend'].forEach((n) => document.addEventListener(n, (e) => e.preventDefault(), { passive: false }));
+document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 && !e.target.closest?.('.joy-zone, #actions, canvas')) e.preventDefault(); }, { passive: false });
+{
+  const vv = window.visualViewport, btn = document.getElementById('zoomfix'), meta = document.querySelector('meta[name=viewport]'); const orig = meta?.content;
+  const reset = () => { if (!meta) return; meta.content = 'width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover'; setTimeout(() => { meta.content = orig; scrollTo(0, 0); check(); }, 80); };
+  const check = () => { const z = vv && vv.scale > 1.03; btn.classList.toggle('hidden', !z); };
+  if (vv) { vv.addEventListener('resize', () => { check(); if (vv.scale > 1.03 && document.body.classList.contains('playing')) reset(); }); vv.addEventListener('scroll', check); }
+  btn.addEventListener('click', reset); btn.addEventListener('pointerdown', (e) => { e.preventDefault(); reset(); });
+}

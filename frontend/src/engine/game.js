@@ -16,8 +16,8 @@ import { Bots } from './bots.js';
 import { NpcManager } from './npcs.js';
 import { Chupi } from './chupi.js';
 
-const HIDE_TIME = 30, SEEK_TIME = 180;
-const SPEEDS = { sneak: 2.3, walk: 4.2, run: 5.6, sprint: 7.6 };
+const HIDE_TIME = 20, SEEK_TIME = 120;     // quick rounds keep it exciting
+const SPEEDS = { sneak: 2.5, walk: 4.6, run: 6.1, sprint: 8.3 };
 const NOISE = { sneak: 3, walk: 6.5, run: 11, sprint: 16 };
 const LANDMARKS_BY_MAP = {
   warehouse: [{ n: 'Main Gate', x: 0, z: 40 }, { n: 'Loading Bay', x: 0, z: -42 }, { n: 'Container Yard', x: -28, z: 18 }, { n: 'Container Yard', x: 28, z: 18 }, { n: 'Machine Room', x: -34, z: -31 }, { n: 'Office', x: 33, z: -32 }, { n: 'Canteen', x: -34, z: -2 }, { n: 'Rack Aisle', x: -22, z: -20 }, { n: 'Rack Aisle', x: 22, z: -20 }, { n: 'Conveyor Belt', x: 0, z: -24 }, { n: 'Guard Cabin', x: -9, z: 42 }, { n: 'Truck Yard', x: 15, z: 38 }, { n: 'Forklift Lane', x: 0, z: -6 }],
@@ -32,7 +32,7 @@ const LANDMARKS = [
 export class Game {
   constructor(canvas, hud) {
     this.canvas = canvas; this.hud = hud;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: !matchMedia('(pointer:coarse)').matches, powerPreference: 'high-performance' });
     const mobile = matchMedia('(pointer:coarse)').matches;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobile ? 1.5 : 1.75));
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -263,10 +263,11 @@ export class Game {
     this.qAcc = (this.qAcc || 0) + 1; this.qT = (this.qT || 0) + dt; if (this.qT < (this.coarse ? 2 : 3)) return;
     const fps = this.qAcc / this.qT; this.qAcc = 0; this.qT = 0; this.qLevel = this.qLevel || 0;
     if (this.mode !== 'match') { this.qAcc = 0; this.qT = 0; return; }
-    if (fps < (this.coarse ? 42 : 24) && this.qLevel < 3) {
+    if (fps < (this.coarse ? 42 : 24) && this.qLevel < (this.coarse ? 4 : 3)) {
       this.qLevel++;
       if (this.qLevel === 1) this.renderer.setPixelRatio(1);
       if (this.qLevel === 2) { this.world.sun.shadow.mapSize.set(512, 512); this.world.sun.shadow.map?.dispose(); this.world.sun.shadow.map = null; }
+      if (this.qLevel === 4 && this.coarse) this.renderer.setPixelRatio(0.8);
       if (this.qLevel === 3) { this.world.sun.castShadow = false; this.scene.traverse((o) => { if (o.material) o.material.needsUpdate = true; }); }
       this.resize();
     }
@@ -304,6 +305,7 @@ export class Game {
     // input -> me
     this.handleInput(dt, live);
     if (live && me.role === 'hider') this.tickDanger(dt);
+    if (live && this.coarse && me.role === 'finder' && this.phase === 'seek' && !me.frozen && me.stun <= 0) { this._autoT = (this._autoT || 0) - dt; if (this._autoT <= 0) { this._autoT = 0.3; if (this.findTagTarget(me)) this.finderAction(me); } }      // phones: no TAG button, you just run into them
     if (live && !this.net) this.tickChallenge(dt);
     this.timerWatch(dt); this.updateFinderPointer();
     // bots & npcs & ai director
@@ -315,7 +317,7 @@ export class Game {
     this.updateVisibility();
     this.updateCamera(dt);
     this.updateMarkers();
-    this.hudTimer -= dt; if (this.hudTimer <= 0) { this.hudTimer = 0.1; this.pushHud(); }
+    this.hudTimer -= dt; if (this.hudTimer <= 0) { this.hudTimer = this.coarse ? 0.16 : 0.1; this.pushHud(); }
   }
 
   beginHide() {
@@ -690,7 +692,7 @@ export class Game {
     const label = this.phase === 'hide' ? 'HIDE TIME' : this.phase === 'seek' ? (this.finalMode ? 'FINAL!' : 'SEEK TIME') : '';
     this.hud.setTimer(label, Math.max(0, this.phaseT), this.phase, this.phase === 'hide' ? this.hideTotal : this.seekTotal);
     this.hud.setAbilities({ role: me.role, hints: me.hintsLeft, hintCd: Math.max(0, me.hintCd), tips: me.tipsLeft, dist: me.distLeft, boost: me.boostReady, phase: this.phase, mode: me.mode, crouch: me.crouch, frozen: me.frozen });
-    this.hud.minimap?.(this);
+    if (!this.coarse || (this._mmN = ((this._mmN || 0) + 1) % 2) === 0) this.hud.minimap?.(this);
     this.hud.setPlayersCount(this.entities.length);
   }
 
@@ -711,6 +713,7 @@ export class Game {
   // A Hider's heartbeat speeds up as the Finder gets close; hiding kids can HOLD THEIR BREATH (V / button) to stay extra hidden for a few seconds.
   tickDanger(dt) {
     const me = this.me; let near = 99; for (const f of this.finders()) { if (f === me || Math.abs(f.pos.y - me.pos.y) > 3) continue; near = Math.min(near, Math.hypot(f.pos.x - me.pos.x, f.pos.z - me.pos.z)); }
+    if (!this.finalMode) { const want = this.phase === 'seek' && near < 10 ? 'tense' : null; if (want !== this._vig) { this._vig = want; this.hud.vignette(want); } }
     if (this.phase === 'seek' && near < 14) { this.heartT = (this.heartT ?? 0) - dt; if (this.heartT <= 0) { this.heartT = 0.32 + 0.75 * (near / 14); audio.sfx('heart'); } }
     const h = me.hidden;
     if (!h || this.net) { me.breathInfo = null; return; }
@@ -730,7 +733,7 @@ export class Game {
     const kinds = [...new Set(this.map.spots.map((s) => s.kind))].filter((k) => k !== 'center').slice(0, 14);
     const role = this.humanFinder ? 'finder' : 'hider'; const ch = c.make(role, kinds, this.seekTotal || 180);
     this.hud.setChallenge({ ...ch, stars: c.d.stars });
-    const note = c.note(role); this.hud.toast(`${L.emoji} ${L.name} level${note ? ' · 🤖 ' + note : ''}`, 'info');
+    const note = c.note(role); this.hud.toast(`${L.emoji} ${L.name} level${note ? ' · 🤖 ' + note : ''}`, 'good');
   }
   challengeEvent(type, x) {
     const c = this.coach.ch; if (!c || c.done || c.failed) return;

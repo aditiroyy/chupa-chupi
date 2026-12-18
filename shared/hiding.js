@@ -30,4 +30,4 @@ export function hidePos(spot, opt, from, physics) {
   return p;
 }
 export const exposureOf = (t) => Math.max(0, Math.min(1, (t - 10) / 20));
-export const SPEEDS = { sneak: 2.3, walk: 4.2, run: 5.6, sprint: 7.6 };
+export const SPEEDS = { sneak: 2.5, walk: 4.6, run: 6.1, sprint: 8.3 };

@@ -16,7 +16,7 @@ export const OPTIONS = {
   maxPlayers: [2, 3, 4, 5, 6, 7, 8, 9, 10], seek: { short: 100, normal: 180, long: 300 }, hide: { short: 20, normal: 30, long: 45 },
   events: [true, false], map: MAP_IDS, difficulty: { easy: { hints: 2, ev: 1.5 }, normal: { hints: 3, ev: 1 }, hard: { hints: 4, ev: 0.75 } },
 };
-export const defaultSettings = () => ({ maxPlayers: 10, seek: 'normal', hide: 'normal', events: true, difficulty: 'normal', map: 'society' });
+export const defaultSettings = () => ({ maxPlayers: 10, seek: 'short', hide: 'short', events: true, difficulty: 'normal', map: 'society' });
 const HINT_RADIUS = 15, HINT_CD = 12, MAX_PLAYERS = 10, MIN_PLAYERS = 2, GRACE_MS = 25000;
 export const EMOTES = ['👋', '😂', '🤫', '👍', '🎉', '😮'];
 const CLUE_BY_KIND = { ...EXTRA_CLUES, bush: ['rustle', 'rustle', 'step'], tree: ['rustle', 'whistle'], car: ['creak', 'creak', 'tap'], scooter: ['creak', 'object'], wall: ['behindwall', 'step'], pillar: ['behindwall', 'step'], play: ['tap', 'object', 'whistle'], tank: ['object', 'tap'], boxes: ['object', 'step'], stairs: ['step', 'tap'], curtain: ['step', 'whistle'], closet: ['tap', 'behindwall'] };

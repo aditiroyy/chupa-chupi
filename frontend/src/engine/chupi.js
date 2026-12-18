@@ -18,7 +18,7 @@ export class Chupi {
   say(text, force = false) {
     if (!force && this.sayCd > 0) return; this.sayCd = 4.5; this.g.hud.chupi(text);
   }
-  onSeekStart() { this.evT = 12 + Math.random() * 6; }
+  onSeekStart() { this.evT = 8 + Math.random() * 5; }
   onHide() {}
   onCatch() {
     const g = this.g, n = g.finders().length - 1; const hl = g.hiders().length;
@@ -99,7 +99,7 @@ export class Chupi {
     if (g.liftTimer > 0) { g.liftTimer -= dt; if (g.liftTimer <= 0) { const B = g.map.lifts[1]; B.status = 'ok'; g.world.updateLiftVisual(B); const m = g.npcs.mohan; m.state = 'walk'; g.npcs.plan(m, 4.5, -32.4); m.onArrive = (k) => { k.state = 'work'; k.home = { x: 4.5, z: -32.4 }; }; g.hud.toast('🛗 Block B lift works again!', 'good'); } }
     if (g.phase !== 'seek') return;
     // scheduled society events
-    this.evT -= dt; if (this.evT <= 0) { this.evT = 20 + Math.random() * 16; this.nextEvent(); }
+    this.evT -= dt; if (this.evT <= 0) { this.evT = 13 + Math.random() * 11; this.nextEvent(); }
     // rule: nobody caught for a while -> a little surprise
     const since = g.seekElapsed - g.lastCatchAt;
     if (since > 55 && this.lastCatchFlag !== g.lastCatchAt) { this.lastCatchFlag = g.lastCatchAt; g.npcs.trigger('distraction'); this.say(this.pick(COMMENTARY.noCatch), true); }

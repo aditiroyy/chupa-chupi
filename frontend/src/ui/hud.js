@@ -32,6 +32,7 @@ export class HUD {
   vignette(m) { $('vignette').className = 'vignette' + (m ? ' ' + m : ''); }
   shake() { document.body.classList.add('shake'); setTimeout(() => document.body.classList.remove('shake'), 420); }
   toast(text, kind = 'info') {
+    if (kind === 'info' && matchMedia('(pointer:coarse)').matches) return;      // phones: only the important messages
     const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = text; this.el.toasts.appendChild(t);
     const max = matchMedia('(pointer:coarse)').matches ? 2 : 4; while (this.el.toasts.children.length > max) this.el.toasts.firstChild.remove();      // phones: at most 2 messages at once
     setTimeout(() => t.classList.add('out'), 3000); setTimeout(() => t.remove(), 3500);
@@ -100,7 +101,7 @@ export class HUD {
   setPrompt(it, me) {
     const box = this.el.prompt; let key = 'none', btns = [];
     if (me?.hidden) { key = 'out'; btns = [{ label: 'Come out', emoji: '🏃', k: 'E', cls: 'out', fn: () => this.input.fire('interact') }]; }
-    else if (it?.kind === 'hide') { key = 'hide' + it.spot.id; btns = it.options.map((o, i) => ({ label: o.label, emoji: o.emoji, k: it.options.length > 1 ? String(i + 1) : 'E', fn: () => (it.options.length > 1 ? this.input.fire('option', i) : this.input.fire('interact')) })); }
+    else if (it?.kind === 'hide') { key = 'hide' + it.spot.id; const opts = matchMedia('(pointer:coarse)').matches ? it.options.slice(0, 1) : it.options; btns = opts.map((o, i) => ({ label: o.label, emoji: o.emoji, k: it.options.length > 1 ? String(i + 1) : 'E', fn: () => (it.options.length > 1 ? this.input.fire('option', i) : this.input.fire('interact')) })); }
     else if (it?.kind === 'search') { key = 'search' + it.spot.id; btns = [{ label: `Look in the ${it.spot.name.toLowerCase()}`, emoji: '🔎', k: 'E', fn: () => this.input.fire('tag') }]; }
     else if (it?.kind === 'lift') { const ok = it.lift.status === 'ok'; key = 'lift' + it.lift.id + it.lift.status + it.dir; btns = [{ label: ok ? (it.dir === 'up' ? 'Take lift to terrace' : 'Take lift down') : { stopped: 'Lift stopped', maint: 'Under maintenance', out: 'Out of service' }[it.lift.status], emoji: '🛗', k: 'E', cls: ok ? '' : 'dis', fn: () => this.input.fire('interact') }]; }
     if (key === this.promptKey) return; this.promptKey = key;
